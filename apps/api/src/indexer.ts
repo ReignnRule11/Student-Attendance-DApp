@@ -60,7 +60,13 @@ export async function syncContractEvents(params: {
   const { db, client, contractAddress, defaultStartBlock } = params;
   const latestBlock = await client.getBlockNumber();
   const saved = getSyncValue(db, LAST_BLOCK_KEY);
-  let cursor = saved !== null ? BigInt(saved) + BigInt(1) : defaultStartBlock;
+  const fallbackStart =
+    defaultStartBlock > BigInt(0)
+      ? defaultStartBlock
+      : latestBlock > BigInt(5_000)
+        ? latestBlock - BigInt(5_000)
+        : BigInt(0);
+  let cursor = saved !== null ? BigInt(saved) + BigInt(1) : fallbackStart;
 
   if (cursor > latestBlock) {
     return {

@@ -27,7 +27,7 @@ const app = createApiApp({
   triggerSync,
 });
 
-serve({ fetch: app.fetch, port: config.port }, (info) => {
+serve({ fetch: app.fetch, port: config.port, hostname: "::" }, (info) => {
   console.log(
     `Student Attendance API listening on http://localhost:${info.port} (contract ${config.contractAddress})`,
   );
