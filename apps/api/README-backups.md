@@ -89,3 +89,26 @@ A provider-backed recovery drill is not complete until the object is retrieved f
 ## What this does not prove
 
 A successful upload proves only that an encrypted object was accepted by the configured endpoint. It does not prove independent bucket durability, retention policy, scheduled execution, restore success, or that the live Railway volume is persistent. Those require provider configuration and an end-to-end restore drill.
+
+
+## Runtime verification endpoint
+
+The Hono API's `GET /health` response includes a `runtime` object intended for
+deployment verification:
+
+- `platform`: `railway`, `other`, or `unknown` when the app was constructed
+  without runtime metadata.
+- `revision`: Railway's `RAILWAY_GIT_COMMIT_SHA` when it is a valid Git SHA;
+  otherwise `null`.
+- `branch`: Railway's `RAILWAY_GIT_BRANCH` when supplied; otherwise `null`.
+- `persistentStoragePathValidated`: `true` on Railway only after startup
+  passes the repository's volume-path guard; `null` outside Railway.
+- `stableAuthSecretConfigured`: whether a non-empty `AUTH_SECRET` was present
+  at startup on Railway; `null` outside Railway.
+
+This endpoint never returns secret values, database paths, volume mount paths,
+or deployment identifiers. A validated path does **not** prove that the
+provider-mounted disk is durable or that existing data is present. A configured
+secret indicator does **not** reveal or validate the secret's strength. A
+non-null revision identifies the reported Railway source revision; compare it
+with the intended GitHub merge commit when verifying a deployment.
