@@ -139,6 +139,7 @@ async function setupMockWalletAndRpc(page: Page, options: MockRpcOptions = {}) {
   await page.route(
     (url) =>
       url.href.includes("publicnode.com") ||
+      url.href.includes("rpc.sepolia.org") ||
       url.href.includes("tenderly.co"),
     async (route) => {
       if (state.failAllRpc) {
