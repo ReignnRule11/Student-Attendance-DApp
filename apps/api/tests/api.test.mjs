@@ -30,6 +30,7 @@ function setupTestApi(options = {}) {
     enableIndexer: false,
     indexerIntervalMs: 30_000,
     startBlock: 0n,
+    runtime: options.runtime,
   };
 
   const app = createApiApp({
@@ -78,6 +79,31 @@ describe("Student Attendance API", () => {
     const data = await res.json();
     assert.equal(data.status, "ok");
     assert.equal(data.chainId, 11155111);
+    assert.equal(data.runtime.platform, "unknown");
+    assert.equal(data.runtime.revision, null);
+    assert.equal(data.runtime.persistentStoragePathValidated, null);
+    assert.equal(data.runtime.stableAuthSecretConfigured, null);
+  });
+
+  it("reports non-secret Railway runtime metadata without exposing paths or credentials", async () => {
+    const { app } = setupTestApi({
+      runtime: {
+        platform: "railway",
+        revision: "b98aca4d81c8b9d7813896a300371dccd69e796e",
+        branch: "main",
+        persistentStoragePathValidated: true,
+        stableAuthSecretConfigured: true,
+      },
+    });
+    const res = await app.request("/health");
+    const body = await res.text();
+    const data = JSON.parse(body);
+    assert.equal(data.runtime.platform, "railway");
+    assert.equal(data.runtime.revision, "b98aca4d81c8b9d7813896a300371dccd69e796e");
+    assert.equal(data.runtime.branch, "main");
+    assert.equal(data.runtime.persistentStoragePathValidated, true);
+    assert.equal(data.runtime.stableAuthSecretConfigured, true);
+    assert.doesNotMatch(body, /AUTH_SECRET|attendance\.db|\/data/);
   });
 
   it("enforces wallet-signed auth, rejects replay, and rejects unauthorized wallets", async () => {
