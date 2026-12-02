@@ -82,6 +82,7 @@ async function setupMockWalletAndRpc(page: Page, options: MockRpcOptions = {}) {
     receiptDelayMs: options.receiptDelayMs ?? 0,
     abortReceipt: options.abortReceipt ?? false,
     failAllRpc: false,
+    rpcRequestsFailed: 0,
   };
 
   await page.addInitScript(
@@ -136,22 +137,49 @@ async function setupMockWalletAndRpc(page: Page, options: MockRpcOptions = {}) {
     { initialAccount: STUDENT_ADDRESS, txHash: TX_HASH },
   );
 
-  await page.route(
-    (url) =>
-      url.href.includes("publicnode.com") ||
-      url.href.includes("rpc.sepolia.org") ||
-      url.href.includes("tenderly.co"),
-    async (route) => {
+  // Intercept JSON-RPC by request payload, not hostname. This also covers
+  // configured/custom RPC URLs and future fallback providers.
+  await page.route("**/*", async (route) => {
+      const request = route.request();
+      if (request.method() !== "POST") {
+        await route.continue();
+        return;
+      }
+
+      let body: unknown;
+      try {
+        body = request.postDataJSON();
+      } catch {
+        await route.continue();
+        return;
+      }
+
+      const requests = Array.isArray(body) ? body : [body];
+      const isJsonRpc = requests.length > 0 && requests.every(
+        (item) =>
+          typeof item === "object" &&
+          item !== null &&
+          "jsonrpc" in item &&
+          "method" in item,
+      );
+      if (!isJsonRpc) {
+        await route.continue();
+        return;
+      }
+
       if (state.failAllRpc) {
+        state.rpcRequestsFailed += typedRequests.length;
         await route.abort("failed");
         return;
       }
-      const body = route.request().postDataJSON() as
-        | { id: number; method: string; params?: unknown[] }
-        | Array<{ id: number; method: string; params?: unknown[] }>;
-      const requests = Array.isArray(body) ? body : [body];
 
-      for (const req of requests) {
+      const typedRequests = requests as Array<{
+        id: number;
+        method: string;
+        params?: unknown[];
+      }>;
+
+      for (const req of typedRequests) {
         if (req.method === "eth_getTransactionReceipt") {
           state.receiptCalls += 1;
           if (state.receiptDelayMs > 0) {
@@ -173,7 +201,7 @@ async function setupMockWalletAndRpc(page: Page, options: MockRpcOptions = {}) {
       }
 
       const now = BigInt(Math.floor(Date.now() / 1000));
-      const responses = requests.map((req) => {
+      const responses = typedRequests.map((req) => {
         if (req.method === "eth_chainId") {
           return { jsonrpc: "2.0", id: req.id, result: "0xaa36a7" };
         }
@@ -323,6 +351,7 @@ test.describe("Adversarial frontend & integration checks", () => {
     await page.getByRole("button", { name: "Submit attendance" }).click();
 
     await expect(page.locator("section.scanner-panel [role='alert']")).toBeVisible();
+    expect(rpc.rpcRequestsFailed).toBeGreaterThan(0);
     await expect(page.getByText("Attendance confirmed on Sepolia.")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Submit attendance" })).toBeEnabled();
   });
