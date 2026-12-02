@@ -343,15 +343,14 @@ test.describe("Adversarial frontend & integration checks", () => {
   });
 
   test("ADV-007: surfaces a clear error when RPC disconnects during submission", async ({ page }) => {
-    const rpc = await setupMockWalletAndRpc(page);
+    const rpc = await setupMockWalletAndRpc(page, { abortReceipt: true });
     await connectMockWallet(page);
 
     await page.getByLabel("Or paste the QR payload").fill(validQrJson());
-    rpc.failAllRpc = true;
     await page.getByRole("button", { name: "Submit attendance" }).click();
 
     await expect(page.locator("section.scanner-panel [role='alert']")).toBeVisible();
-    expect(rpc.rpcRequestsFailed).toBeGreaterThan(0);
+    expect(rpc.receiptCalls).toBeGreaterThan(0);
     await expect(page.getByText("Attendance confirmed on Sepolia.")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Submit attendance" })).toBeEnabled();
   });
