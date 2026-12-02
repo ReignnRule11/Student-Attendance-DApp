@@ -48,3 +48,26 @@ The uploader is not a complete restore workflow. A recovery operator must retrie
 ## What this does not prove
 
 A successful upload proves only that an encrypted object was accepted by the configured endpoint. It does not prove independent bucket durability, retention policy, scheduled execution, restore success, or that the live Railway volume is persistent. Those require provider configuration and an end-to-end restore drill.
+
+
+## Verified restore command
+
+A guarded restore command is available:
+
+```sh
+npm run restore -- "student-attendance/attendance-<timestamp>.db.enc" "/data/recovery/attendance-restored.db"
+```
+
+Run it in an environment with the same four remote backup credentials and encryption key used for upload. The object key is the exact key reported by the backup job. Choose a new target path on a filesystem with enough free space.
+
+The command:
+1. Downloads the object from the configured private bucket.
+2. Authenticates and decrypts the AES-256-GCM ciphertext.
+3. Verifies the plaintext SHA-256 against object metadata.
+4. Writes the candidate database with restrictive file permissions.
+5. Runs SQLite `PRAGMA integrity_check` and verifies the required attendance tables.
+6. Creates the final target path atomically and refuses to overwrite an existing file or the configured live database path.
+
+A successful command is a verified local restore candidate, not an automatic production cutover. Before cutover, stop writes, preserve a separate copy of the current database, confirm the candidate's expected records and sync state, and perform a reviewed maintenance procedure. Never point the live service at a restored file until the candidate has been independently inspected.
+
+The command requires local filesystem access to the target path. It does not expose a public restore endpoint and does not alter Railway volumes or production data.
