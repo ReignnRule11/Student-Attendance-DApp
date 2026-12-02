@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -14,6 +14,7 @@ const instructor = "0x1111111111111111111111111111111111111111";
 const student = "0x2222222222222222222222222222222222222222";
 
 try {
+  mkdirSync(join(root, "backup"), { recursive: true });
   const source = openDatabase(sourcePath);
   try {
     source.prepare(
