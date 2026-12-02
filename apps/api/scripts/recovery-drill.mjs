@@ -47,7 +47,7 @@ try {
     const studentRow = restored.prepare(
       "SELECT full_name, email, matric_no FROM students WHERE wallet_address = ?",
     ).get(student);
-    assert.deepEqual(studentRow, {
+    assert.deepEqual({ ...studentRow }, {
       full_name: "Recovery Drill Student",
       email: "drill@example.invalid",
       matric_no: "DRILL-001",
@@ -56,7 +56,7 @@ try {
     const sessionRow = restored.prepare(
       "SELECT instructor, tx_hash, block_number FROM indexed_sessions WHERE session_id = ?",
     ).get("drill-session-1");
-    assert.deepEqual(sessionRow, {
+    assert.deepEqual({ ...sessionRow }, {
       instructor,
       tx_hash: "0xdrill-session",
       block_number: 12345,
@@ -65,7 +65,7 @@ try {
     const attendanceRow = restored.prepare(
       "SELECT student_address, tx_hash, block_number FROM indexed_attendance WHERE session_id = ?",
     ).get("drill-session-1");
-    assert.deepEqual(attendanceRow, {
+    assert.deepEqual({ ...attendanceRow }, {
       student_address: student,
       tx_hash: "0xdrill-attendance",
       block_number: 12346,
