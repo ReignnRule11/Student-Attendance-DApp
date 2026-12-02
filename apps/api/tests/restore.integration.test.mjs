@@ -120,4 +120,16 @@ describe("restore candidate integration", () => {
       assert.equal(statSync(target).mode & 0o777, 0o600);
     });
   });
+  it("executes the documented recovery drill command end to end", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const { fileURLToPath } = await import("node:url");
+    const apiDirectory = fileURLToPath(new URL("..", import.meta.url));
+    const output = execFileSync(process.execPath, ["scripts/recovery-drill.mjs"], {
+      cwd: apiDirectory,
+      encoding: "utf8",
+    });
+    assert.match(output, /LOCAL RECOVERY DRILL: PASSED/);
+    assert.match(output, /student, indexed session, attendance, and sync state verified/);
+  });
+
 });
