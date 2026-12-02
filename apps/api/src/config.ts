@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { getAddress, isAddress, type Address } from "viem";
 
@@ -48,6 +47,22 @@ export function assertRailwayPersistentStorage(
   }
 }
 
+/**
+ * Require a stable token-signing secret on deployed Railway services.
+ * A generated fallback is retained only for local development and tests.
+ */
+export function assertRailwayAuthSecret(
+  secret: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  if (!env.RAILWAY_DEPLOYMENT_ID) return;
+  if (!secret?.trim()) {
+    throw new Error(
+      "AUTH_SECRET is required on Railway. Configure a stable secret before starting the API; generated secrets invalidate sessions after restarts.",
+    );
+  }
+}
+
 export function loadConfig(): ApiConfig {
   const rawContract =
     process.env.CONTRACT_ADDRESS?.trim() ||
@@ -60,8 +75,9 @@ export function loadConfig(): ApiConfig {
   const databasePath = process.env.DATABASE_PATH?.trim() || "./data/attendance.db";
   assertRailwayPersistentStorage(databasePath);
 
-  const authSecret =
-    process.env.AUTH_SECRET?.trim() || randomBytes(32).toString("hex");
+  const configuredAuthSecret = process.env.AUTH_SECRET?.trim();
+  assertRailwayAuthSecret(configuredAuthSecret);
+  const authSecret = configuredAuthSecret || "local-development-only-secret";
 
   return {
     port: Number(process.env.PORT || 4000),

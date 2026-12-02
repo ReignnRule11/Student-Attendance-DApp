@@ -287,3 +287,19 @@ describe("Railway persistent storage guard", () => {
     );
   });
 });
+
+describe("Railway authentication secret guard", () => {
+  it("rejects Railway deployments without a stable AUTH_SECRET", async () => {
+    const { assertRailwayAuthSecret } = await import("../src/config.ts");
+    assert.throws(() => assertRailwayAuthSecret(undefined, { RAILWAY_DEPLOYMENT_ID: "deployment-test" }), /AUTH_SECRET is required on Railway/);
+    assert.throws(() => assertRailwayAuthSecret("   ", { RAILWAY_DEPLOYMENT_ID: "deployment-test" }), /AUTH_SECRET is required on Railway/);
+  });
+  it("accepts a configured stable secret on Railway", async () => {
+    const { assertRailwayAuthSecret } = await import("../src/config.ts");
+    assert.doesNotThrow(() => assertRailwayAuthSecret("stable-test-secret", { RAILWAY_DEPLOYMENT_ID: "deployment-test" }));
+  });
+  it("does not require AUTH_SECRET for local and test environments", async () => {
+    const { assertRailwayAuthSecret } = await import("../src/config.ts");
+    assert.doesNotThrow(() => assertRailwayAuthSecret(undefined, {}));
+  });
+});
