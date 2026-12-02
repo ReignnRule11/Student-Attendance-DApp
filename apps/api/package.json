@@ -8,7 +8,8 @@
     "start": "node src/index.ts",
     "backup": "node src/backup.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "restore": "node src/restore.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.850.0",

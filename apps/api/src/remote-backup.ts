@@ -1,6 +1,10 @@
-import { createCipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 
 export type RemoteBackupConfig = {
   bucket: string;
@@ -63,6 +67,18 @@ export function loadRemoteBackupConfig(
   };
 }
 
+function createClient(config: RemoteBackupConfig): S3Client {
+  return new S3Client({
+    region: config.region,
+    ...(config.endpoint ? { endpoint: config.endpoint } : {}),
+    forcePathStyle: Boolean(config.endpoint),
+    credentials: {
+      accessKeyId: config.accessKeyId,
+      secretAccessKey: config.secretAccessKey,
+    },
+  });
+}
+
 export function encryptBackup(plaintext: Buffer, key: Buffer): {
   ciphertext: Buffer;
   iv: string;
@@ -81,6 +97,33 @@ export function encryptBackup(plaintext: Buffer, key: Buffer): {
   };
 }
 
+export function decryptBackup(
+  ciphertext: Buffer,
+  key: Buffer,
+  metadata: Record<string, string | undefined>,
+): Buffer {
+  if (key.length !== 32) throw new Error("Backup encryption key must be exactly 32 bytes.");
+  const iv = metadata["encryption-iv"];
+  const authTag = metadata["encryption-tag"];
+  const expectedHash = metadata["plaintext-sha256"];
+  if (metadata.encryption !== "aes-256-gcm" || !iv || !authTag || !expectedHash) {
+    throw new Error("Backup object is missing required encryption or integrity metadata.");
+  }
+  const ivBytes = Buffer.from(iv, "base64");
+  const tagBytes = Buffer.from(authTag, "base64");
+  if (ivBytes.length !== 12 || tagBytes.length !== 16 || !/^[a-f0-9]{64}$/i.test(expectedHash)) {
+    throw new Error("Backup object contains invalid encryption or integrity metadata.");
+  }
+  const decipher = createDecipheriv("aes-256-gcm", key, ivBytes);
+  decipher.setAuthTag(tagBytes);
+  const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  const actualHash = createHash("sha256").update(plaintext).digest("hex");
+  if (actualHash !== expectedHash.toLowerCase()) {
+    throw new Error("Restored backup SHA-256 does not match its recorded checksum.");
+  }
+  return plaintext;
+}
+
 export async function uploadEncryptedBackup(
   filePath: string,
   config: RemoteBackupConfig,
@@ -88,15 +131,7 @@ export async function uploadEncryptedBackup(
 ): Promise<{ bucket: string; key: string; sha256: string }> {
   const plaintext = await readFile(filePath);
   const encrypted = encryptBackup(plaintext, config.encryptionKey);
-  const client = new S3Client({
-    region: config.region,
-    ...(config.endpoint ? { endpoint: config.endpoint } : {}),
-    forcePathStyle: Boolean(config.endpoint),
-    credentials: {
-      accessKeyId: config.accessKeyId,
-      secretAccessKey: config.secretAccessKey,
-    },
-  });
+  const client = createClient(config);
   const objectKey = `${config.prefix}/attendance-${timestamp}.db.enc`;
   try {
     await client.send(new PutObjectCommand({
@@ -106,7 +141,7 @@ export async function uploadEncryptedBackup(
       ContentType: "application/octet-stream",
       ServerSideEncryption: "AES256",
       Metadata: {
-        "encryption": "aes-256-gcm",
+        encryption: "aes-256-gcm",
         "encryption-iv": encrypted.iv,
         "encryption-tag": encrypted.authTag,
         "plaintext-sha256": encrypted.sha256,
@@ -116,4 +151,28 @@ export async function uploadEncryptedBackup(
     client.destroy();
   }
   return { bucket: config.bucket, key: objectKey, sha256: encrypted.sha256 };
+}
+
+export async function downloadAndDecryptBackup(
+  objectKey: string,
+  config: RemoteBackupConfig,
+): Promise<Buffer> {
+  if (!objectKey.trim() || objectKey.startsWith("/") || objectKey.split("/").includes("..")) {
+    throw new Error("A valid object key inside the configured backup bucket is required.");
+  }
+  const client = createClient(config);
+  try {
+    const response = await client.send(new GetObjectCommand({
+      Bucket: config.bucket,
+      Key: objectKey,
+    }));
+    if (!response.Body) throw new Error("Backup object has an empty response body.");
+    const ciphertext = Buffer.from(await response.Body.transformToByteArray());
+    const metadata = Object.fromEntries(
+      Object.entries(response.Metadata ?? {}).map(([key, value]) => [key.toLowerCase(), value]),
+    );
+    return decryptBackup(ciphertext, config.encryptionKey, metadata);
+  } finally {
+    client.destroy();
+  }
 }
