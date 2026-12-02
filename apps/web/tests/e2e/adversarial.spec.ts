@@ -336,17 +336,19 @@ test.describe("Adversarial frontend & integration checks", () => {
     expect(await page.evaluate(() => (window as unknown as { __txSendCount: number }).__txSendCount)).toBe(1);
   });
 
-  test("ADV-007: surfaces a clear error when RPC disconnects during submission", async ({ page }) => {
+  test("ADV-007: preserves pending state when RPC disconnects during confirmation", async ({ page }) => {
     const rpc = await setupMockWalletAndRpc(page, { abortReceipt: true });
     await connectMockWallet(page);
 
     await page.getByLabel("Or paste the QR payload").fill(validQrJson());
     await page.getByRole("button", { name: "Submit attendance" }).click();
 
-    await expect(page.locator("section.scanner-panel [role='alert']")).toBeVisible();
-    expect(rpc.receiptCalls).toBeGreaterThan(0);
+    // viem retries receipt reads across the configured Sepolia RPC fallbacks.
+    // A transport outage is not proof that an already-submitted transaction failed.
+    await expect.poll(() => rpc.receiptCalls, { timeout: 5000 }).toBeGreaterThan(0);
+    await expect(page.getByText("Transaction submitted. Waiting for Sepolia confirmation…")).toBeVisible();
     await expect(page.getByText("Attendance confirmed on Sepolia.")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Submit attendance" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Confirming on Sepolia…" })).toBeDisabled();
   });
 
   test("ADV-008: detects wallet switch mid-operation and avoids misattribution", async ({ page }) => {
