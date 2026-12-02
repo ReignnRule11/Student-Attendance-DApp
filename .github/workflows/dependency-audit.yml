@@ -79,6 +79,7 @@ jobs:
             apps/web/npm-audit.json
             apps/web/package-lock.json
           if-no-files-found: warn
+          retention-days: 14
 
   audit-api:
     runs-on: ubuntu-24.04
@@ -94,8 +95,19 @@ jobs:
         with:
           node-version: 22
 
-      - name: Generate lockfile and audit API dependencies
-        run: |
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          npm audit --audit-level=high
+      - name: Generate lockfile without running install scripts
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Audit API dependencies
+        run: npm audit --audit-level=moderate --json > npm-audit.json
+
+      - name: Upload API audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-dependency-audit-evidence
+          path: |
+            apps/api/npm-audit.json
+            apps/api/package-lock.json
+          if-no-files-found: warn
           retention-days: 14
