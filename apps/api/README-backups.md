@@ -1,4 +1,4 @@
-# Database backups
+# Database backups and recovery
 
 The API's SQLite backup command uses SQLite `VACUUM INTO` to produce a consistent database snapshot.
 
@@ -41,33 +41,51 @@ npm run backup
 
 Set `BACKUP_REMOTE_REQUIRED=true` on that scheduled service so missing credentials fail the job. Schedule at least daily and configure bucket lifecycle retention (for example, daily backups for 30 days and monthly recovery points for 12 months) according to recovery requirements. Retention is configured at the storage provider, not by deleting objects from the application.
 
-## Restore and verification limitation
-
-The uploader is not a complete restore workflow. A recovery operator must retrieve the encrypted object and its metadata, decrypt it with the same key using AES-256-GCM, verify the plaintext SHA-256 against `plaintext-sha256`, and restore the resulting SQLite database during a controlled maintenance window. Test this procedure against a copy before relying on it. Losing the encryption key makes these backups unrecoverable.
-
-## What this does not prove
-
-A successful upload proves only that an encrypted object was accepted by the configured endpoint. It does not prove independent bucket durability, retention policy, scheduled execution, restore success, or that the live Railway volume is persistent. Those require provider configuration and an end-to-end restore drill.
-
-
-## Verified restore command
-
-A guarded restore command is available:
+## Guarded restore command
 
 ```sh
 npm run restore -- "student-attendance/attendance-<timestamp>.db.enc" "/data/recovery/attendance-restored.db"
 ```
 
-Run it in an environment with the same four remote backup credentials and encryption key used for upload. The object key is the exact key reported by the backup job. Choose a new target path on a filesystem with enough free space.
+Run it in an environment with the same remote backup credentials and encryption key used for upload. The object key is the exact key reported by the backup job. Choose a new target path on a filesystem with enough free space.
 
-The command:
-1. Downloads the object from the configured private bucket.
-2. Authenticates and decrypts the AES-256-GCM ciphertext.
-3. Verifies the plaintext SHA-256 against object metadata.
-4. Writes the candidate database with restrictive file permissions.
-5. Runs SQLite `PRAGMA integrity_check` and verifies the required attendance tables.
-6. Creates the final target path atomically and refuses to overwrite an existing file or the configured live database path.
+The command downloads the object, authenticates and decrypts AES-256-GCM ciphertext, verifies the plaintext SHA-256 against object metadata, writes the candidate with restrictive file permissions, checks SQLite integrity and required attendance tables, then atomically creates the target path. It refuses to overwrite an existing file or the configured live database path.
 
-A successful command is a verified local restore candidate, not an automatic production cutover. Before cutover, stop writes, preserve a separate copy of the current database, confirm the candidate's expected records and sync state, and perform a reviewed maintenance procedure. Never point the live service at a restored file until the candidate has been independently inspected.
+A successful command creates a verified local restore candidate; it does not perform production cutover. Before any cutover, stop writes, preserve a separate copy of the current database, compare expected records and sync state, and follow an approved maintenance procedure. Never point the live service at a restored file until the candidate has been independently inspected.
 
-The command requires local filesystem access to the target path. It does not expose a public restore endpoint and does not alter Railway volumes or production data.
+## Repeatable local recovery drill
+
+Run from `apps/api` after installing dependencies:
+
+```sh
+npm run recovery:drill
+```
+
+The drill creates disposable SQLite data in a temporary directory, snapshots it with the same `backupDatabase` function used by the backup command, and passes the snapshot bytes through the same guarded `restoreBackupCandidate` workflow used by the restore CLI. It verifies:
+
+- SQLite `PRAGMA integrity_check` returns `ok`.
+- Required application tables exist.
+- A student profile and its fields survive the snapshot and restore.
+- An indexed session and attendance event survive with their transaction/block data.
+- The sync-state checkpoint survives.
+- Temporary files are removed when the drill exits.
+
+The drill always cleans up its temporary directory. It does not read `DATABASE_PATH`, invoke the S3 client, require credentials, contact Railway, or alter production data. It validates local SQLite backup/restore behavior and the guarded restore workflow, but **does not test a real S3 upload/download, provider durability, Railway volume persistence, or scheduled execution**.
+
+## Operator recovery drill for a configured remote bucket
+
+Only perform this when a private bucket, least-privilege credentials, encryption key custody, and a safe recovery environment have been configured:
+
+1. Record the backup job's successful exit status, timestamp, bucket, and exact object key. Do not record credentials or the encryption key in the evidence log.
+2. Confirm the object exists in the private bucket and its metadata includes the AES-GCM fields and plaintext SHA-256. Confirm lifecycle/retention policy in the provider console.
+3. In an isolated recovery environment with the same credentials, run the guarded restore command to a new, empty candidate path. Do not target the live database path.
+4. Record the restore command's success output, candidate file size, and SHA-256. Keep the output free of secrets and student personal data.
+5. Independently inspect the candidate: SQLite integrity, required tables, expected table counts, representative non-sensitive identifiers, and the sync checkpoint. Compare against the source backup job's known evidence.
+6. Record elapsed backup and restore time. Compare against the service's approved recovery-point objective (RPO) and recovery-time objective (RTO).
+7. Preserve the candidate and evidence according to the data-retention policy. Do not cut over production as part of this drill.
+
+A provider-backed recovery drill is not complete until the object is retrieved from the configured provider and successfully restored in the isolated environment. A local drill cannot substitute for it.
+
+## What this does not prove
+
+A successful upload proves only that an encrypted object was accepted by the configured endpoint. It does not prove independent bucket durability, retention policy, scheduled execution, restore success, or that the live Railway volume is persistent. Those require provider configuration and an end-to-end restore drill.
