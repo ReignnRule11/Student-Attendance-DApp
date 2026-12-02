@@ -248,3 +248,42 @@ describe("Student Attendance API", () => {
     }
   });
 });
+
+
+describe("Railway persistent storage guard", () => {
+  it("allows local and test environments without Railway deployment metadata", async () => {
+    const { assertRailwayPersistentStorage } = await import("../src/config.ts");
+    assertRailwayPersistentStorage("/tmp/attendance.db", {});
+  });
+
+  it("rejects Railway deployments without an attached volume", async () => {
+    const { assertRailwayPersistentStorage } = await import("../src/config.ts");
+    assert.throws(
+      () => assertRailwayPersistentStorage("/data/attendance.db", {
+        RAILWAY_DEPLOYMENT_ID: "deployment-test",
+      }),
+      /no valid RAILWAY_VOLUME_MOUNT_PATH/,
+    );
+  });
+
+  it("rejects a database path outside the attached volume", async () => {
+    const { assertRailwayPersistentStorage } = await import("../src/config.ts");
+    assert.throws(
+      () => assertRailwayPersistentStorage("/app/data/attendance.db", {
+        RAILWAY_DEPLOYMENT_ID: "deployment-test",
+        RAILWAY_VOLUME_MOUNT_PATH: "/data",
+      }),
+      /DATABASE_PATH must be inside the attached Railway volume/,
+    );
+  });
+
+  it("accepts the configured database path inside the attached volume", async () => {
+    const { assertRailwayPersistentStorage } = await import("../src/config.ts");
+    assert.doesNotThrow(() =>
+      assertRailwayPersistentStorage("/data/attendance.db", {
+        RAILWAY_DEPLOYMENT_ID: "deployment-test",
+        RAILWAY_VOLUME_MOUNT_PATH: "/data",
+      }),
+    );
+  });
+});
