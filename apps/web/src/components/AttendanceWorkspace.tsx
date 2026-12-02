@@ -64,6 +64,7 @@ export function AttendanceWorkspace() {
   const [isInstructor, setIsInstructor] = useState(false);
   const [isStudent, setIsStudent] = useState(false);
   const [rolesLoading, setRolesLoading] = useState(false);
+  const [roleCheckError, setRoleCheckError] = useState("");
 
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
@@ -88,26 +89,55 @@ export function AttendanceWorkspace() {
       setIsAdmin(false);
       setIsInstructor(false);
       setIsStudent(false);
+      setAdminAddress("");
+      setPendingAdminAddress("");
+      setRoleCheckError("");
+      setRolesLoading(false);
       return;
     }
     const targetAddress = address;
     setRolesLoading(true);
+    setRoleCheckError("");
+    // Clear the previous wallet's permissions before checking the newly connected address.
+    setIsAdmin(false);
+    setIsInstructor(false);
+    setIsStudent(false);
+    setAdminAddress("");
+    setPendingAdminAddress("");
     try {
-      const [admin, pendingAdmin, instructor, student] = await Promise.all([
+      // Keep each read independent: an RPC/provider failure must not turn all roles
+      // into a false "unregistered" result, and multicall gateways can time out.
+      const results = await Promise.allSettled([
         publicClient.readContract({ address: contractAddress as `0x${string}`, abi: studentAttendanceAbi, functionName: "admin" }),
         publicClient.readContract({ address: contractAddress as `0x${string}`, abi: studentAttendanceAbi, functionName: "pendingAdmin" }),
         publicClient.readContract({ address: contractAddress as `0x${string}`, abi: studentAttendanceAbi, functionName: "instructors", args: [targetAddress] }),
         publicClient.readContract({ address: contractAddress as `0x${string}`, abi: studentAttendanceAbi, functionName: "registeredStudents", args: [targetAddress] }),
       ]);
       if (activeAddressRef.current?.toLowerCase() !== targetAddress.toLowerCase()) return;
-      setAdminAddress(admin);
-      setPendingAdminAddress(pendingAdmin);
-      setIsAdmin(admin.toLowerCase() === targetAddress.toLowerCase());
-      setIsInstructor(instructor);
-      setIsStudent(student);
-    } catch (readError) {
-      if (activeAddressRef.current?.toLowerCase() !== targetAddress.toLowerCase()) return;
-      setError(readError instanceof Error ? readError.message : "Could not load on-chain roles.");
+
+      const failures: string[] = [];
+      const [admin, pendingAdmin, instructor, student] = results;
+
+      if (admin.status === "fulfilled") {
+        setAdminAddress(admin.value);
+        setIsAdmin(admin.value.toLowerCase() === targetAddress.toLowerCase());
+      } else failures.push("administrator");
+
+      if (pendingAdmin.status === "fulfilled") {
+        setPendingAdminAddress(pendingAdmin.value);
+      } else failures.push("pending administrator");
+
+      if (instructor.status === "fulfilled") {
+        setIsInstructor(instructor.value);
+      } else failures.push("instructor");
+
+      if (student.status === "fulfilled") {
+        setIsStudent(student.value);
+      } else failures.push("student");
+
+      if (failures.length) {
+        setRoleCheckError(`Sepolia RPC could not load: ${failures.join(", ")}. Check your network and retry. Permissions have not been changed.`);
+      }
     } finally {
       if (activeAddressRef.current?.toLowerCase() === targetAddress.toLowerCase()) {
         setRolesLoading(false);
@@ -416,10 +446,18 @@ export function AttendanceWorkspace() {
             {isAdmin && <span className="role-chip role-active">Admin</span>}
             {isInstructor && <span className="role-chip role-active">Instructor</span>}
             {isStudent && <span className="role-chip role-active">Student</span>}
-            {!isAdmin && !isInstructor && !isStudent && !rolesLoading && (
+            {!isAdmin && !isInstructor && !isStudent && !rolesLoading && !roleCheckError && (
               <span className="role-chip">Unregistered wallet</span>
             )}
             {rolesLoading && <span className="muted">Checking roles…</span>}
+            {roleCheckError && (
+              <span className="error-message" role="alert">
+                {roleCheckError}{" "}
+                <button type="button" className="secondary-action" onClick={() => void loadRoles()} disabled={rolesLoading}>
+                  Retry role check
+                </button>
+              </span>
+            )}
           </div>
         )}
       </div>

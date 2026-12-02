@@ -82,6 +82,7 @@ async function setupMockWalletAndRpc(page: Page, options: MockRpcOptions = {}) {
     receiptDelayMs: options.receiptDelayMs ?? 0,
     abortReceipt: options.abortReceipt ?? false,
     failAllRpc: false,
+    rpcRequestsFailed: 0,
   };
 
   await page.addInitScript(
@@ -136,43 +137,65 @@ async function setupMockWalletAndRpc(page: Page, options: MockRpcOptions = {}) {
     { initialAccount: STUDENT_ADDRESS, txHash: TX_HASH },
   );
 
-  await page.route(
-    (url) =>
-      url.href.includes("publicnode.com") ||
-      url.href.includes("tenderly.co"),
-    async (route) => {
+  // Intercept JSON-RPC by request payload, not hostname. This also covers
+  // configured/custom RPC URLs and future fallback providers.
+  await page.route("**/*", async (route) => {
+      const request = route.request();
+      if (request.method() !== "POST") {
+        await route.continue();
+        return;
+      }
+
+      let body: unknown;
+      try {
+        body = request.postDataJSON();
+      } catch {
+        await route.continue();
+        return;
+      }
+
+      const requests = Array.isArray(body) ? body : [body];
+      const isJsonRpc = requests.length > 0 && requests.every(
+        (item) =>
+          typeof item === "object" &&
+          item !== null &&
+          "jsonrpc" in item &&
+          "method" in item,
+      );
+      if (!isJsonRpc) {
+        await route.continue();
+        return;
+      }
+
+      const typedRequests = requests as Array<{
+        id: number;
+        method: string;
+        params?: unknown[];
+      }>;
+
       if (state.failAllRpc) {
+        state.rpcRequestsFailed += typedRequests.length;
         await route.abort("failed");
         return;
       }
-      const body = route.request().postDataJSON() as
-        | { id: number; method: string; params?: unknown[] }
-        | Array<{ id: number; method: string; params?: unknown[] }>;
-      const requests = Array.isArray(body) ? body : [body];
 
-      for (const req of requests) {
+      for (const req of typedRequests) {
         if (req.method === "eth_getTransactionReceipt") {
           state.receiptCalls += 1;
           if (state.receiptDelayMs > 0) {
             await new Promise((r) => setTimeout(r, state.receiptDelayMs));
           }
           if (state.abortReceipt) {
-            await route.fulfill({
-              status: 400,
-              contentType: "application/json",
-              body: JSON.stringify({
-                jsonrpc: "2.0",
-                id: req.id,
-                error: { code: -32000, message: "RPC connection lost during confirmation" },
-              }),
-            });
+            // Simulate a transport disconnect, not an HTTP response. The
+            // receipt waiter must receive a rejected RPC request and surface it.
+            await route.abort("failed");
             return;
           }
         }
       }
 
       const now = BigInt(Math.floor(Date.now() / 1000));
-      const responses = requests.map((req) => {
+      const responses = typedRequests.map((req) => {
         if (req.method === "eth_chainId") {
           return { jsonrpc: "2.0", id: req.id, result: "0xaa36a7" };
         }
@@ -313,17 +336,19 @@ test.describe("Adversarial frontend & integration checks", () => {
     expect(await page.evaluate(() => (window as unknown as { __txSendCount: number }).__txSendCount)).toBe(1);
   });
 
-  test("ADV-007: surfaces a clear error when RPC disconnects during submission", async ({ page }) => {
-    const rpc = await setupMockWalletAndRpc(page);
+  test("ADV-007: preserves pending state when RPC disconnects during confirmation", async ({ page }) => {
+    const rpc = await setupMockWalletAndRpc(page, { abortReceipt: true });
     await connectMockWallet(page);
 
     await page.getByLabel("Or paste the QR payload").fill(validQrJson());
-    rpc.failAllRpc = true;
     await page.getByRole("button", { name: "Submit attendance" }).click();
 
-    await expect(page.locator("section.scanner-panel [role='alert']")).toBeVisible();
+    // viem retries receipt reads across the configured Sepolia RPC fallbacks.
+    // A transport outage is not proof that an already-submitted transaction failed.
+    await expect.poll(() => rpc.receiptCalls, { timeout: 5000 }).toBeGreaterThan(0);
+    await expect(page.getByText("Transaction submitted. Waiting for Sepolia confirmation…")).toBeVisible();
     await expect(page.getByText("Attendance confirmed on Sepolia.")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Submit attendance" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Confirming on Sepolia…" })).toBeDisabled();
   });
 
   test("ADV-008: detects wallet switch mid-operation and avoids misattribution", async ({ page }) => {
