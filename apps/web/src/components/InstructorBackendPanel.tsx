@@ -4,8 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 import { isAddress } from "viem";
 import { useAccount, useSignMessage } from "wagmi";
 import {
+  ApiRequestError,
   clearApiSession,
   downloadSessionCsv,
+  fetchBackendHealth,
   fetchIndexedSessions,
   fetchRoster,
   fetchSessionAttendance,
@@ -18,6 +20,7 @@ import {
   verifyAuthSignature,
   type AttendanceReportRow,
   type BackendAuthSession,
+  type BackendHealth,
   type IndexedSessionSummary,
   type RosterStudent,
 } from "../lib/api/client";
@@ -35,6 +38,9 @@ export function InstructorBackendPanel({
   const { signMessageAsync, isPending: isSigning } = useSignMessage();
 
   const [authSession, setAuthSession] = useState<BackendAuthSession | null>(null);
+  const [backendHealth, setBackendHealth] = useState<BackendHealth | null>(null);
+  const [healthLoading, setHealthLoading] = useState(true);
+  const [healthError, setHealthError] = useState("");
   const [roster, setRoster] = useState<RosterStudent[]>([]);
   const [sessions, setSessions] = useState<IndexedSessionSummary[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
@@ -59,20 +65,66 @@ export function InstructorBackendPanel({
   }, []);
 
   useEffect(() => {
+    let active = true;
+    setHealthLoading(true);
+    setHealthError("");
+    fetchBackendHealth()
+      .then((health) => {
+        if (active) setBackendHealth(health);
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setBackendHealth(null);
+          setHealthError(err instanceof Error ? err.message : "Backend health check failed.");
+        }
+      })
+      .finally(() => {
+        if (active) setHealthLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    setRoster([]);
+    setSessions([]);
+    setSelectedSessionId(null);
+    setAttendanceRows([]);
     if (!address || !isBackendConfigured) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setAuthSession(null);
       return;
     }
     const saved = loadSavedApiSession(address);
     setAuthSession(saved);
     if (saved) {
-      void loadBackendData(saved.token).catch(() => undefined);
+      void loadBackendData(saved.token).catch((err: unknown) => {
+        if (err instanceof ApiRequestError && err.status === 401) {
+          clearApiSession(address);
+          setAuthSession(null);
+          setStatus("Backend session expired. Sign in again.");
+        } else {
+          setError(err instanceof Error ? err.message : "Could not load backend data.");
+        }
+      });
     }
   }, [address, loadBackendData]);
 
   if (!isBackendConfigured) {
     return null;
+  }
+
+  function handleApiFailure(err: unknown, fallback: string) {
+    if (err instanceof ApiRequestError && err.status === 401) {
+      if (address) clearApiSession(address);
+      setAuthSession(null);
+      setRoster([]);
+      setSessions([]);
+      setSelectedSessionId(null);
+      setAttendanceRows([]);
+      setStatus("Backend session expired or is no longer valid. Sign in again.");
+      setError("");
+      return;
+    }
+    setError(err instanceof Error ? err.message : fallback);
   }
 
   async function handleSignIn() {
@@ -89,7 +141,7 @@ export function InstructorBackendPanel({
       await loadBackendData(verified.token);
       setStatus(`Signed in to backend (${verified.role}).`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Backend sign-in failed.");
+      handleApiFailure(err, "Backend sign-in failed.");
     } finally {
       setBusy(false);
     }
@@ -121,7 +173,7 @@ export function InstructorBackendPanel({
       setMatricNo("");
       setStatus("Off-chain student profile saved.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save student profile.");
+      handleApiFailure(err, "Could not save student profile.");
     } finally {
       setBusy(false);
     }
@@ -137,7 +189,7 @@ export function InstructorBackendPanel({
       await loadBackendData(authSession.token);
       setStatus(`Synced blocks ${syncResult.fromBlock}–${syncResult.toBlock} (${syncResult.eventsProcessed} events).`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sync failed.");
+      handleApiFailure(err, "Sync failed.");
     } finally {
       setBusy(false);
     }
@@ -152,9 +204,19 @@ export function InstructorBackendPanel({
       setSelectedSessionId(sessionId);
       setAttendanceRows(res.attendance);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load session attendance.");
+      handleApiFailure(err, "Could not load session attendance.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleExportCsv(sessionId: string) {
+    if (!authSession) return;
+    setError("");
+    try {
+      await downloadSessionCsv(authSession.token, sessionId);
+    } catch (err) {
+      handleApiFailure(err, "CSV export failed.");
     }
   }
 
@@ -166,6 +228,15 @@ export function InstructorBackendPanel({
         <p className="muted">
           Map student wallets to names/matric numbers off-chain and export indexed Sepolia attendance sheets.
         </p>
+      </div>
+
+      <div className="backend-health" role="status" aria-live="polite">
+        <span className={backendHealth?.status === "ok" ? "status-dot status-dot-ok" : "status-dot status-dot-err"} />
+        <span>
+          {healthLoading ? "Checking backend API…" : backendHealth?.status === "ok" ? "Backend API online" : "Backend API unavailable"}
+        </span>
+        {backendHealth?.lastSyncedBlock && <span className="muted"> · Sepolia block {backendHealth.lastSyncedBlock}</span>}
+        {healthError && <span className="error-message">{healthError}</span>}
       </div>
 
       {!authSession ? (
@@ -280,7 +351,7 @@ export function InstructorBackendPanel({
                   <button
                     type="button"
                     className="preset-chip"
-                    onClick={() => void downloadSessionCsv(authSession.token, s.sessionId)}
+                    onClick={() => void handleExportCsv(s.sessionId)}
                   >
                     Export CSV
                   </button>
