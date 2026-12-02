@@ -1,3 +1,24 @@
+export type BackendHealth = {
+  status: string;
+  chainId: number;
+  contractAddress: string;
+  lastSyncedBlock: string | null;
+  runtime?: {
+    platform: string;
+    revision: string | null;
+    branch: string | null;
+    persistentStoragePathValidated: boolean | null;
+    stableAuthSecretConfigured: boolean | null;
+  };
+};
+
+export class ApiRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "ApiRequestError";
+  }
+}
+
 export type BackendAuthSession = {
   token: string;
   address: string;
@@ -48,6 +69,9 @@ export function loadSavedApiSession(address: string): BackendAuthSession | null 
     const parsed = JSON.parse(raw) as Partial<BackendAuthSession>;
     if (
       typeof parsed.token === "string" &&
+      typeof parsed.address === "string" &&
+      parsed.address.toLowerCase() === address.toLowerCase() &&
+      (parsed.role === "admin" || parsed.role === "instructor") &&
       typeof parsed.expiresAt === "number" &&
       parsed.expiresAt > Math.floor(Date.now() / 1000)
     ) {
@@ -104,10 +128,14 @@ async function apiRequest<T>(
 
   if (!response.ok) {
     const errBody = (await response.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(errBody?.error || `Request failed (${response.status})`);
+    throw new ApiRequestError(errBody?.error || `Request failed (${response.status})`, response.status);
   }
 
   return (await response.json()) as T;
+}
+
+export async function fetchBackendHealth() {
+  return apiRequest<BackendHealth>("/health");
 }
 
 export async function requestAuthNonce(address: string) {
