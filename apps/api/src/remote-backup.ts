@@ -43,6 +43,15 @@ export function loadRemoteBackupConfig(
   }
 
   const endpoint = env.BACKUP_S3_ENDPOINT?.trim();
+  if (endpoint) {
+    let parsedEndpoint: URL;
+    try { parsedEndpoint = new URL(endpoint); } catch {
+      throw new Error("BACKUP_S3_ENDPOINT must be a valid HTTPS URL.");
+    }
+    if (parsedEndpoint.protocol !== "https:") {
+      throw new Error("BACKUP_S3_ENDPOINT must use HTTPS.");
+    }
+  }
   return {
     bucket: values.bucket!,
     region: env.BACKUP_S3_REGION?.trim() || "auto",
