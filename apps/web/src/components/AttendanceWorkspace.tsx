@@ -92,6 +92,7 @@ export function AttendanceWorkspace() {
       setAdminAddress("");
       setPendingAdminAddress("");
       setRoleCheckError("");
+      setRolesLoading(false);
       return;
     }
     const targetAddress = address;
