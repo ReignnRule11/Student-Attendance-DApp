@@ -7,17 +7,18 @@ const rpcUrl = process.env.NEXT_PUBLIC_SEPOLIA_RPC_URL;
 const walletConnectProjectId = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID?.trim();
 
 const rpcOptions = {
-  timeout: 6_000,
-  retryCount: 0,
+  timeout: 15_000,
+  retryCount: 1,
+  retryDelay: 500,
 };
 
-// Prefer the configured endpoint when supplied, then fail over to independent
-// public Sepolia providers. Public RPCs remain rate-limited and are intended
-// for testnet use; production deployments should configure a dedicated RPC.
+// Prefer an explicitly configured provider, then independent public Sepolia RPCs.
+// Tenderly is intentionally not a default fallback because its gateway timed out
+// during the contract role lookup reported by users. Public RPCs remain rate-limited.
 const rpcTransports = [
   ...(rpcUrl ? [http(rpcUrl, rpcOptions)] : []),
   http("https://ethereum-sepolia-rpc.publicnode.com", rpcOptions),
-  http("https://sepolia.gateway.tenderly.co", rpcOptions),
+  http("https://rpc.sepolia.org", rpcOptions),
 ];
 
 const connectors = [
@@ -44,5 +45,7 @@ export const walletConfig = createConfig({
   transports: {
     [sepolia.id]: fallback(rpcTransports),
   },
+  // Read contract roles individually instead of aggregating them through Multicall3.
+  batch: { multicall: false },
   ssr: true,
 });
