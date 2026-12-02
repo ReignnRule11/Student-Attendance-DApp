@@ -93,6 +93,15 @@ export function createApiApp(deps: {
       chainId: 11155111,
       contractAddress: config.contractAddress,
       lastSyncedBlock: getSyncValue(db, "last_synced_block"),
+      runtime: {
+        platform: config.runtime?.platform ?? "unknown",
+        revision: config.runtime?.revision ?? null,
+        branch: config.runtime?.branch ?? null,
+        persistentStoragePathValidated:
+          config.runtime?.persistentStoragePathValidated ?? null,
+        stableAuthSecretConfigured:
+          config.runtime?.stableAuthSecretConfigured ?? null,
+      },
     });
   });
 
