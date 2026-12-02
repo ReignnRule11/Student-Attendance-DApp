@@ -66,8 +66,6 @@ export function InstructorBackendPanel({
 
   useEffect(() => {
     let active = true;
-    setHealthLoading(true);
-    setHealthError("");
     fetchBackendHealth()
       .then((health) => {
         if (active) setBackendHealth(health);
@@ -85,6 +83,7 @@ export function InstructorBackendPanel({
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- discard data owned by the previous connected wallet
     setRoster([]);
     setSessions([]);
     setSelectedSessionId(null);
