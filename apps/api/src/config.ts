@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { getAddress, isAddress, type Address } from "viem";
 
 export type ApiConfig = {
@@ -13,6 +14,40 @@ export type ApiConfig = {
   startBlock: bigint;
 };
 
+/**
+ * Fail closed on Railway when SQLite is not located on the attached volume.
+ * Railway injects RAILWAY_DEPLOYMENT_ID for deployed services and
+ * RAILWAY_VOLUME_MOUNT_PATH when a volume is attached.
+ */
+export function assertRailwayPersistentStorage(
+  databasePath: string,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  if (!env.RAILWAY_DEPLOYMENT_ID) return;
+
+  const mountPath = env.RAILWAY_VOLUME_MOUNT_PATH?.trim();
+  if (!mountPath || !isAbsolute(mountPath)) {
+    throw new Error(
+      "Persistent storage is not configured: Railway deployment has no valid RAILWAY_VOLUME_MOUNT_PATH. Attach a Railway volume mounted at /data before starting the API.",
+    );
+  }
+
+  const resolvedMount = resolve(mountPath);
+  const resolvedDatabase = resolve(databasePath);
+  const databaseRelativePath = relative(resolvedMount, resolvedDatabase);
+
+  if (
+    !databaseRelativePath ||
+    databaseRelativePath === ".." ||
+    databaseRelativePath.startsWith(`..${sep}`) ||
+    isAbsolute(databaseRelativePath)
+  ) {
+    throw new Error(
+      `Persistent storage path mismatch: DATABASE_PATH must be inside the attached Railway volume at ${resolvedMount}. Current DATABASE_PATH resolves to ${resolvedDatabase}.`,
+    );
+  }
+}
+
 export function loadConfig(): ApiConfig {
   const rawContract =
     process.env.CONTRACT_ADDRESS?.trim() ||
@@ -22,13 +57,16 @@ export function loadConfig(): ApiConfig {
     throw new Error(`Invalid CONTRACT_ADDRESS: ${rawContract}`);
   }
 
+  const databasePath = process.env.DATABASE_PATH?.trim() || "./data/attendance.db";
+  assertRailwayPersistentStorage(databasePath);
+
   const authSecret =
     process.env.AUTH_SECRET?.trim() || randomBytes(32).toString("hex");
 
   return {
     port: Number(process.env.PORT || 4000),
     corsOrigin: process.env.CORS_ORIGIN?.trim() || "http://localhost:3000",
-    databasePath: process.env.DATABASE_PATH?.trim() || "./data/attendance.db",
+    databasePath,
     sepoliaRpcUrl:
       process.env.SEPOLIA_RPC_URL?.trim() ||
       "https://ethereum-sepolia-rpc.publicnode.com",
