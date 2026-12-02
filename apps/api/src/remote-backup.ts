@@ -65,7 +65,7 @@ export function loadRemoteBackupConfig(
     ...(endpoint ? { endpoint } : {}),
     accessKeyId: values.accessKeyId!,
     secretAccessKey: values.secretAccessKey!,
-    prefix: (env.BACKUP_S3_PREFIX?.trim() || "student-attendance").replace(/^\\/+|\\/+$/g, ""),
+    prefix: (env.BACKUP_S3_PREFIX?.trim() || "student-attendance").replace(/^\/+|\/+$/g, ""),
     encryptionKey,
   };
 }
