@@ -167,17 +167,17 @@ async function setupMockWalletAndRpc(page: Page, options: MockRpcOptions = {}) {
         return;
       }
 
-      if (state.failAllRpc) {
-        state.rpcRequestsFailed += typedRequests.length;
-        await route.abort("failed");
-        return;
-      }
-
       const typedRequests = requests as Array<{
         id: number;
         method: string;
         params?: unknown[];
       }>;
+
+      if (state.failAllRpc) {
+        state.rpcRequestsFailed += typedRequests.length;
+        await route.abort("failed");
+        return;
+      }
 
       for (const req of typedRequests) {
         if (req.method === "eth_getTransactionReceipt") {
