@@ -11,6 +11,13 @@ export type ApiConfig = {
   enableIndexer: boolean;
   indexerIntervalMs: number;
   startBlock: bigint;
+  runtime?: {
+    platform: "railway" | "other";
+    revision: string | null;
+    branch: string | null;
+    persistentStoragePathValidated: boolean | null;
+    stableAuthSecretConfigured: boolean | null;
+  };
 };
 
 /**
@@ -91,5 +98,18 @@ export function loadConfig(): ApiConfig {
     enableIndexer: process.env.ENABLE_INDEXER !== "false",
     indexerIntervalMs: Number(process.env.INDEXER_INTERVAL_MS || 30_000),
     startBlock: BigInt(process.env.INDEXER_START_BLOCK || "0"),
+    runtime: {
+      platform: process.env.RAILWAY_DEPLOYMENT_ID ? "railway" : "other",
+      revision: /^[a-f0-9]{7,40}$/i.test(process.env.RAILWAY_GIT_COMMIT_SHA || "")
+        ? process.env.RAILWAY_GIT_COMMIT_SHA!
+        : null,
+      branch: process.env.RAILWAY_GIT_BRANCH?.trim() || null,
+      // Startup has already passed the fail-closed guard above. This reports
+      // path validation, not proof that the provider's underlying disk is durable.
+      persistentStoragePathValidated: process.env.RAILWAY_DEPLOYMENT_ID ? true : null,
+      stableAuthSecretConfigured: process.env.RAILWAY_DEPLOYMENT_ID
+        ? Boolean(configuredAuthSecret)
+        : null,
+    },
   };
 }
