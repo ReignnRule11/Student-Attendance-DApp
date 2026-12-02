@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import { openDatabase } from "../src/db.ts";
 import { restoreBackupCandidate, validateSqliteDatabase } from "../src/restore-core.ts";
 
-function makeValidDatabase(): Buffer {
+function makeValidDatabase() {
   const directory = mkdtempSync(join(tmpdir(), "attendance-restore-fixture-"));
   try {
     const path = join(directory, "fixture.db");
@@ -21,7 +21,7 @@ function makeValidDatabase(): Buffer {
   }
 }
 
-async function withTempDirectory(run: (directory: string) => Promise<void>): Promise<void> {
+async function withTempDirectory(run) {
   const directory = mkdtempSync(join(tmpdir(), "attendance-restore-test-"));
   try {
     await run(directory);
@@ -44,8 +44,8 @@ describe("restore candidate integration", () => {
       assert.equal(restored, target);
       const db = new DatabaseSync(target);
       try {
-        assert.equal((db.prepare("PRAGMA integrity_check").get() as { integrity_check: string }).integrity_check, "ok");
-        assert.equal((db.prepare("SELECT full_name FROM students WHERE wallet_address = ?").get("0xstudent") as { full_name: string }).full_name, "Test Student");
+        assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+        assert.equal(db.prepare("SELECT full_name FROM students WHERE wallet_address = ?").get("0xstudent").full_name, "Test Student");
       } finally {
         db.close();
       }
