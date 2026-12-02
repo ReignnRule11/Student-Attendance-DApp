@@ -255,12 +255,15 @@ The frontend uses public configuration values such as:
 | `NEXT_PUBLIC_CONTRACT_ADDRESS` | Deployed attendance contract address |
 | `NEXT_PUBLIC_SEPOLIA_RPC_URL` | Optional browser-accessible Sepolia RPC endpoint |
 | `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | Optional WalletConnect project configuration placeholder |
+| `NEXT_PUBLIC_API_URL` | Base URL of the Hono backend used for instructor roster, indexed reports, CSV export, sync, and API health |
 
 The deployment script uses server-side/deployment environment values documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 Do not commit `.env.local`, private keys, seed phrases, RPC credentials, or other secrets. Never paste a private key or seed phrase into chat or a frontend environment variable.
 
 **Deployed Sepolia configuration:** `NEXT_PUBLIC_CONTRACT_ADDRESS=0x66d5E20AFEA78C97BefC47FaCd462D93b888C703`. This value is included in `.env.example` and is public configuration, not a secret. For a hosted deployment, add the same variable to the hosting provider's environment settings and trigger a fresh build. The optional `NEXT_PUBLIC_SEPOLIA_RPC_URL` must be a browser-safe, rate-limited Sepolia endpoint; never use a deployer key or server-only credential in a `NEXT_PUBLIC_*` variable.
+
+The instructor workspace also connects to the Hono API when `NEXT_PUBLIC_API_URL` is set. Configure the matching backend `CORS_ORIGIN` to the exact deployed frontend origin (for example, `https://student-attendance-dapp-vert.vercel.app`) and configure a stable `AUTH_SECRET` plus Railway persistent storage before deploying the API. The instructor panel checks `GET /health`, signs a one-time backend challenge with the connected wallet, and then loads the off-chain roster and indexed attendance reports. Backend authentication is separate from wallet connection and does not replace on-chain role checks. The health indicator confirms API reachability only; it does not prove database durability or successful attendance transactions.
 
 The homepage performs runtime checks for deployed bytecode and reads `admin()` and `nextSessionId()`. These checks confirm the configured address responds like the expected contract; they do not establish Etherscan source verification or an independent audit.
 
