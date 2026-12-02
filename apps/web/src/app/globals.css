@@ -1119,3 +1119,18 @@ textarea:focus-visible {
     transition-duration: 0.01ms !important;
   }
 }
+
+
+.backend-health {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.backend-health .error-message {
+  overflow-wrap: anywhere;
+}
