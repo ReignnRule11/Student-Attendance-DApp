@@ -186,15 +186,9 @@ async function setupMockWalletAndRpc(page: Page, options: MockRpcOptions = {}) {
             await new Promise((r) => setTimeout(r, state.receiptDelayMs));
           }
           if (state.abortReceipt) {
-            await route.fulfill({
-              status: 400,
-              contentType: "application/json",
-              body: JSON.stringify({
-                jsonrpc: "2.0",
-                id: req.id,
-                error: { code: -32000, message: "RPC connection lost during confirmation" },
-              }),
-            });
+            // Simulate a transport disconnect, not an HTTP response. The
+            // receipt waiter must receive a rejected RPC request and surface it.
+            await route.abort("failed");
             return;
           }
         }
