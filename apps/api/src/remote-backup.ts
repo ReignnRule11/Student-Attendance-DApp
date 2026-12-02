@@ -16,6 +16,9 @@ export type RemoteBackupConfig = {
   encryptionKey: Buffer;
 };
 
+type BackupS3Client = Pick<S3Client, "send" | "destroy">;
+type BackupS3ClientFactory = (config: RemoteBackupConfig) => BackupS3Client;
+
 export function loadRemoteBackupConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): RemoteBackupConfig | null {
@@ -62,7 +65,7 @@ export function loadRemoteBackupConfig(
     ...(endpoint ? { endpoint } : {}),
     accessKeyId: values.accessKeyId!,
     secretAccessKey: values.secretAccessKey!,
-    prefix: (env.BACKUP_S3_PREFIX?.trim() || "student-attendance").replace(/^\/+|\/+$/g, ""),
+    prefix: (env.BACKUP_S3_PREFIX?.trim() || "student-attendance").replace(/^\\/+|\\/+$/g, ""),
     encryptionKey,
   };
 }
@@ -128,10 +131,11 @@ export async function uploadEncryptedBackup(
   filePath: string,
   config: RemoteBackupConfig,
   timestamp = new Date().toISOString().replace(/[:.]/g, "-"),
+  clientFactory: BackupS3ClientFactory = createClient,
 ): Promise<{ bucket: string; key: string; sha256: string }> {
   const plaintext = await readFile(filePath);
   const encrypted = encryptBackup(plaintext, config.encryptionKey);
-  const client = createClient(config);
+  const client = clientFactory(config);
   const objectKey = `${config.prefix}/attendance-${timestamp}.db.enc`;
   try {
     await client.send(new PutObjectCommand({
@@ -156,11 +160,12 @@ export async function uploadEncryptedBackup(
 export async function downloadAndDecryptBackup(
   objectKey: string,
   config: RemoteBackupConfig,
+  clientFactory: BackupS3ClientFactory = createClient,
 ): Promise<Buffer> {
   if (!objectKey.trim() || objectKey.startsWith("/") || objectKey.split("/").includes("..")) {
     throw new Error("A valid object key inside the configured backup bucket is required.");
   }
-  const client = createClient(config);
+  const client = clientFactory(config);
   try {
     const response = await client.send(new GetObjectCommand({
       Bucket: config.bucket,
