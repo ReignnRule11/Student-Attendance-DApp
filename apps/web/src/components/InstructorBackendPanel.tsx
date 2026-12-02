@@ -231,7 +231,7 @@ export function InstructorBackendPanel({
       </div>
 
       <div className="backend-health" role="status" aria-live="polite">
-        <span className={backendHealth?.status === "ok" ? "status-dot status-dot-ok" : "status-dot status-dot-err"} />
+        <span className={healthLoading ? "status-dot status-dot-pending" : backendHealth?.status === "ok" ? "status-dot status-dot-ok" : "status-dot status-dot-err"} />
         <span>
           {healthLoading ? "Checking backend API…" : backendHealth?.status === "ok" ? "Backend API online" : "Backend API unavailable"}
         </span>
