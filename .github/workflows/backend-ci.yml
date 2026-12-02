@@ -39,7 +39,7 @@ jobs:
       ENVIRONMENT: test
       SIWE_DOMAIN: localhost
       SIWE_URI: http://localhost:3000
-      SIWE_CHAIN_ID: "11155116"
+      SIWE_CHAIN_ID: "11155111"
     defaults:
       run:
         working-directory: apps/api
