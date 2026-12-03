@@ -67,6 +67,36 @@ function describeWalletError(error: unknown, depth = 0): string {
   return [...new Set(parts)].join(" | ").slice(0, 2400) || String(error);
 }
 
+async function inspectInjectedProvider(expectedAddress: string): Promise<string> {
+  if (typeof window === "undefined") return "injected provider diagnostics unavailable (server context)";
+  const provider = (window as Window & {
+    ethereum?: {
+      isMetaMask?: boolean;
+      isConnected?: () => boolean;
+      request?: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
+    };
+  }).ethereum;
+  if (!provider?.request) return "injected provider diagnostics unavailable (window.ethereum.request missing)";
+
+  const [chainResult, accountsResult] = await Promise.allSettled([
+    provider.request({ method: "eth_chainId" }),
+    provider.request({ method: "eth_accounts" }),
+  ]);
+  const chainId = chainResult.status === "fulfilled" ? String(chainResult.value) : "unavailable: " + describeWalletError(chainResult.reason);
+  const accounts = accountsResult.status === "fulfilled" && Array.isArray(accountsResult.value)
+    ? accountsResult.value.filter((value): value is string => typeof value === "string")
+    : [];
+  const accountsError = accountsResult.status === "rejected" ? "unavailable: " + describeWalletError(accountsResult.reason) : "";
+  const activeAccountMatches = accounts.some((value) => value.toLowerCase() === expectedAddress.toLowerCase());
+  return [
+    "provider=window.ethereum",
+    "isMetaMask=" + String(provider.isMetaMask ?? "unknown"),
+    "isConnected=" + String(provider.isConnected?.() ?? "unknown"),
+    "eth_chainId=" + chainId,
+    "eth_accounts=" + (accounts.length ? accounts.join(",") : accountsError || "empty"),
+    "connectedAccountMatches=" + String(activeAccountMatches),
+  ].join(" | ").slice(0, 1200);
+}
 export function AttendanceWorkspace() {
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
@@ -303,8 +333,9 @@ export function AttendanceWorkspace() {
         } as never);
       } catch (walletError) {
         const detail = describeWalletError(walletError);
+        const providerContext = await inspectInjectedProvider(submittingAddress);
         throw new Error(
-          `Wallet submission failed after Sepolia gas estimation succeeded. The wallet/provider rejected the request. Inspect the provider code and nested cause below. Wallet detail: ${detail}`,
+          `Wallet submission failed after Sepolia gas estimation succeeded. The wallet/provider rejected the request. Inspect the provider code, nested cause, and read-only provider state below. Wallet detail: ${detail}. Provider context: ${providerContext}`,
         );
       }
       setLastTransaction(hash);
