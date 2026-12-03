@@ -37,6 +37,36 @@ function shortAddress(value: string) {
   return `${value.slice(0, 6)}…${value.slice(-4)}`;
 }
 
+function describeWalletError(error: unknown, depth = 0): string {
+  if (depth > 3) return "";
+  if (!error || typeof error !== "object") return String(error);
+
+  const value = error as {
+    message?: unknown;
+    code?: unknown;
+    shortMessage?: unknown;
+    details?: unknown;
+    data?: unknown;
+    cause?: unknown;
+  };
+  const parts: string[] = [];
+  if (value.code !== undefined) parts.push(`code=${String(value.code)}`);
+  if (typeof value.shortMessage === "string") parts.push(value.shortMessage);
+  if (typeof value.details === "string") parts.push(value.details);
+  if (typeof value.message === "string") parts.push(value.message);
+  if (value.data !== undefined) {
+    let dataText: string;
+    try { dataText = typeof value.data === "string" ? value.data : JSON.stringify(value.data); }
+    catch { dataText = String(value.data); }
+    if (dataText) parts.push(`data=${dataText.slice(0, 800)}`);
+  }
+  if (value.cause && value.cause !== error) {
+    const causeText = describeWalletError(value.cause, depth + 1);
+    if (causeText) parts.push(`cause: ${causeText}`);
+  }
+  return [...new Set(parts)].join(" | ").slice(0, 2400) || String(error);
+}
+
 export function AttendanceWorkspace() {
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
@@ -272,9 +302,9 @@ export function AttendanceWorkspace() {
           chainId: sepolia.id,
         } as never);
       } catch (walletError) {
-        const detail = walletError instanceof Error ? walletError.message : String(walletError);
+        const detail = describeWalletError(walletError);
         throw new Error(
-          `Wallet submission failed after Sepolia gas estimation succeeded. MetaMask may have rejected the request or its provider failed. Wallet detail: ${detail}`,
+          `Wallet submission failed after Sepolia gas estimation succeeded. The wallet/provider rejected the request. Inspect the provider code and nested cause below. Wallet detail: ${detail}`,
         );
       }
       setLastTransaction(hash);
