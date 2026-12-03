@@ -251,9 +251,9 @@ export function AttendanceWorkspace() {
         abi: studentAttendanceAbi,
         functionName,
         args,
-      } as never;
-      const estimatedGas = await publicClient.estimateContractGas(transactionRequest);
-      const gasLimit = estimatedGas + estimatedGas / 5n;
+      } as const;
+      const estimatedGas = await publicClient.estimateContractGas(transactionRequest as never);
+      const gasLimit = estimatedGas + estimatedGas / BigInt(5);
       setStatus("Gas estimate ready. Review and approve the transaction in your wallet…");
       const hash = await writeContractAsync({
         ...transactionRequest,
