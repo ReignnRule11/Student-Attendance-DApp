@@ -312,9 +312,8 @@ export function AttendanceWorkspace() {
         functionName,
         args,
       } as const;
-      let estimatedGas: bigint;
       try {
-        estimatedGas = await publicClient.estimateContractGas(transactionRequest as never);
+        await publicClient.estimateContractGas(transactionRequest as never);
       } catch (preflightError) {
         const detail = preflightError instanceof Error ? preflightError.message : String(preflightError);
         throw new Error(
