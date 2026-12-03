@@ -241,11 +241,24 @@ export function AttendanceWorkspace() {
     setStatus("");
     setLastTransaction("");
     try {
-      const hash = await writeContractAsync({
+      // Estimate against the DApp's Sepolia public RPC before invoking the wallet.
+      // Passing the estimate to the wallet avoids relying on the injected provider's
+      // own eth_estimateGas implementation and surfaces contract reverts clearly.
+      setStatus("Checking transaction on Sepolia before opening your wallet…");
+      const transactionRequest = {
+        account: submittingAddress,
         address: contractAddress as `0x${string}`,
         abi: studentAttendanceAbi,
         functionName,
         args,
+      } as const;
+      const estimatedGas = await publicClient.estimateContractGas(transactionRequest as never);
+      const gasLimit = estimatedGas + estimatedGas / BigInt(5);
+      setStatus("Gas estimate ready. Review and approve the transaction in your wallet…");
+      const hash = await writeContractAsync({
+        ...transactionRequest,
+        gas: gasLimit,
+        chainId: sepolia.id,
       } as never);
       setLastTransaction(hash);
       savePendingTransaction(DASHBOARD_TX_SCOPE, {
