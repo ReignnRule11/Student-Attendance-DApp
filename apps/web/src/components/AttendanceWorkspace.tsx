@@ -465,6 +465,13 @@ export function AttendanceWorkspace() {
       }
       setStatus("Instructor is not yet authorized. Starting transaction preflight…");
       await sendTransaction("authorizeInstructor", [instructorAddress], "Instructor authorized.");
+      const refreshedAuthorization = await publicClient.readContract({
+        address: contractAddress as `0x${string}`,
+        abi: studentAttendanceAbi,
+        functionName: "instructors",
+        args: [instructorAddress],
+      });
+      setInstructorAuthorization(refreshedAuthorization);
     } catch (readError) {
       setStatus("");
       setError(readError instanceof Error ? readError.message : "Could not verify instructor authorization on Sepolia.");
