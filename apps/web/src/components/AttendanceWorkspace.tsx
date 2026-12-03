@@ -252,14 +252,31 @@ export function AttendanceWorkspace() {
         functionName,
         args,
       } as const;
-      const estimatedGas = await publicClient.estimateContractGas(transactionRequest as never);
+      let estimatedGas: bigint;
+      try {
+        estimatedGas = await publicClient.estimateContractGas(transactionRequest as never);
+      } catch (preflightError) {
+        const detail = preflightError instanceof Error ? preflightError.message : String(preflightError);
+        throw new Error(
+          `Sepolia RPC preflight failed before MetaMask was opened. The transaction was not sent. RPC/simulation detail: ${detail}`,
+        );
+      }
       const gasLimit = estimatedGas + estimatedGas / BigInt(5);
-      setStatus("Gas estimate ready. Review and approve the transaction in your wallet…");
-      const hash = await writeContractAsync({
-        ...transactionRequest,
-        gas: gasLimit,
-        chainId: sepolia.id,
-      } as never);
+      setStatus("Gas estimate ready. Opening MetaMask for transaction review…");
+
+      let hash: `0x${string}`;
+      try {
+        hash = await writeContractAsync({
+          ...transactionRequest,
+          gas: gasLimit,
+          chainId: sepolia.id,
+        } as never);
+      } catch (walletError) {
+        const detail = walletError instanceof Error ? walletError.message : String(walletError);
+        throw new Error(
+          `Wallet submission failed after Sepolia gas estimation succeeded. MetaMask may have rejected the request or its provider failed. Wallet detail: ${detail}`,
+        );
+      }
       setLastTransaction(hash);
       savePendingTransaction(DASHBOARD_TX_SCOPE, {
         hash,
