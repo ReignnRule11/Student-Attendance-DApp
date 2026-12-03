@@ -312,23 +312,25 @@ export function AttendanceWorkspace() {
         functionName,
         args,
       } as const;
-      let estimatedGas: bigint;
       try {
-        estimatedGas = await publicClient.estimateContractGas(transactionRequest as never);
+        await publicClient.estimateContractGas(transactionRequest as never);
       } catch (preflightError) {
         const detail = preflightError instanceof Error ? preflightError.message : String(preflightError);
         throw new Error(
           `Sepolia RPC preflight failed before MetaMask was opened. The transaction was not sent. RPC/simulation detail: ${detail}`,
         );
       }
-      const gasLimit = estimatedGas + estimatedGas / BigInt(5);
-      setStatus("Gas estimate ready. Opening MetaMask for transaction review…");
+      // Use the external estimate as a preflight check, but do not force that
+      // gas value into eth_sendTransaction. The injected wallet must perform its
+      // own final estimation and construct the user-reviewed transaction request.
+      // This avoids carrying a potentially provider-incompatible gas override from
+      // a separate RPC into MetaMask's mobile submission path.
+      setStatus("Sepolia preflight passed. Opening MetaMask to estimate and review the transaction…");
 
       let hash: `0x${string}`;
       try {
         hash = await writeContractAsync({
           ...transactionRequest,
-          gas: gasLimit,
           chainId: sepolia.id,
         } as never);
       } catch (walletError) {
