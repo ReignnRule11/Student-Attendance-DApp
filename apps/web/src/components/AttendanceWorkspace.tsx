@@ -130,6 +130,8 @@ export function AttendanceWorkspace() {
   const [endsAt, setEndsAt] = useState("");
   const [studentAddress, setStudentAddress] = useState("");
   const [instructorAddress, setInstructorAddress] = useState("");
+  const [instructorAuthorization, setInstructorAuthorization] = useState<boolean | null>(null);
+  const [instructorCheckLoading, setInstructorCheckLoading] = useState(false);
   const [sessionIdInput, setSessionIdInput] = useState("");
   const [session, setSession] = useState<SessionView | null>(null);
 
@@ -316,6 +318,9 @@ export function AttendanceWorkspace() {
         await publicClient.estimateContractGas(transactionRequest as never);
       } catch (preflightError) {
         const detail = preflightError instanceof Error ? preflightError.message : String(preflightError);
+        if (/0x6027d27e/i.test(detail)) {
+          throw new Error("This instructor is already authorized on Sepolia. No transaction was sent.");
+        }
         throw new Error(
           `Sepolia RPC preflight failed before MetaMask was opened. The transaction was not sent. RPC/simulation detail: ${detail}`,
         );
@@ -434,6 +439,44 @@ export function AttendanceWorkspace() {
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
+    }
+  };
+
+  const authorizeInstructor = async () => {
+    if (!publicClient || !contractAddress || !configured || !onSepolia || !isAddress(instructorAddress)) {
+      setError("Enter a valid instructor wallet address and connect to Sepolia.");
+      return;
+    }
+    setInstructorCheckLoading(true);
+    setInstructorAuthorization(null);
+    setError("");
+    setStatus("Checking the instructor authorization state on Sepolia…");
+    try {
+      const authorized = await publicClient.readContract({
+        address: contractAddress as `0x${string}`,
+        abi: studentAttendanceAbi,
+        functionName: "instructors",
+        args: [instructorAddress],
+      });
+      setInstructorAuthorization(authorized);
+      if (authorized) {
+        setStatus("This instructor is already authorized on Sepolia. No transaction is needed.");
+        return;
+      }
+      setStatus("Instructor is not yet authorized. Starting transaction preflight…");
+      await sendTransaction("authorizeInstructor", [instructorAddress], "Instructor authorized.");
+      const refreshedAuthorization = await publicClient.readContract({
+        address: contractAddress as `0x${string}`,
+        abi: studentAttendanceAbi,
+        functionName: "instructors",
+        args: [instructorAddress],
+      });
+      setInstructorAuthorization(refreshedAuthorization);
+    } catch (readError) {
+      setStatus("");
+      setError(readError instanceof Error ? readError.message : "Could not verify instructor authorization on Sepolia.");
+    } finally {
+      setInstructorCheckLoading(false);
     }
   };
 
@@ -831,7 +874,12 @@ export function AttendanceWorkspace() {
                 Instructor wallet address
                 <input
                   value={instructorAddress}
-                  onChange={(event) => setInstructorAddress(event.target.value)}
+                  onChange={(event) => {
+                    setInstructorAddress(event.target.value);
+                    setInstructorAuthorization(null);
+                    setStatus("");
+                    setError("");
+                  }}
                   placeholder="0x…"
                   spellCheck={false}
                 />
@@ -840,14 +888,10 @@ export function AttendanceWorkspace() {
                 <button
                   type="button"
                   className="primary-action"
-                  onClick={() =>
-                    isAddress(instructorAddress)
-                      ? void sendTransaction("authorizeInstructor", [instructorAddress], "Instructor authorized.")
-                      : setError("Enter a valid instructor wallet address.")
-                  }
-                  disabled={txBusy || !instructorAddress || !isAdmin}
+                  onClick={() => void authorizeInstructor()}
+                  disabled={txBusy || instructorCheckLoading || !isAddress(instructorAddress) || !isAdmin}
                 >
-                  Authorize
+                  {instructorCheckLoading ? "Checking…" : instructorAuthorization ? "Already authorized" : "Authorize"}
                 </button>
                 <button
                   type="button"
@@ -862,6 +906,13 @@ export function AttendanceWorkspace() {
                   Revoke
                 </button>
               </div>
+              {instructorAuthorization !== null && (
+                <p className={instructorAuthorization ? "status-message" : "notice-message"} role="status">
+                  {instructorAuthorization
+                    ? "This wallet is already authorized as an instructor. No transaction is required."
+                    : "This wallet is not currently authorized. You can authorize it above."}
+                </p>
+              )}
             </article>
 
             <article className="dashboard-card">
