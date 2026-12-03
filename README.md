@@ -47,7 +47,7 @@ Role-specific controls are shown based on contract state. All state-changing ope
 
 ## Core capabilities
 
-- **Wallet connection:** connect an injected EVM wallet and enforce the Sepolia network.
+- **Wallet connection:** connect an injected EVM wallet or, when configured, use WalletConnect for a separate mobile wallet session; the app enforces the Sepolia network.
 - **Instructor authorization:** administrator-controlled instructor access.
 - **Student registration:** instructors register or revoke student wallet addresses.
 - **Session management:** create time-bounded sessions, pause or resume sessions, and rotate QR nonces.
@@ -254,8 +254,10 @@ The frontend uses public configuration values such as:
 | `NEXT_PUBLIC_CHAIN_ID` | Expected network; Sepolia is `11155111` |
 | `NEXT_PUBLIC_CONTRACT_ADDRESS` | Deployed attendance contract address |
 | `NEXT_PUBLIC_SEPOLIA_RPC_URL` | Optional browser-accessible Sepolia RPC endpoint |
-| `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | Optional WalletConnect project configuration placeholder |
+| `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | Optional Reown (WalletConnect) project ID; when set, WalletConnect appears as a separate connection option |
 | `NEXT_PUBLIC_API_URL` | Base URL of the Hono backend used for instructor roster, indexed reports, CSV export, sync, and API health |
+
+To enable WalletConnect, create a project in the [Reown Dashboard](https://cloud.reown.com/), configure the allowed application origin(s), then set `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` in the web deployment environment (for Vercel, Project Settings → Environment Variables) and redeploy. The project ID is a public application identifier, not a wallet secret; restrict its allowed origins in the Reown dashboard. If it is unset, the app continues to offer detected injected wallets and displays a setup notice instead of a WalletConnect option.
 
 The deployment script uses server-side/deployment environment values documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 

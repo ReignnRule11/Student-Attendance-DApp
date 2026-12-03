@@ -294,6 +294,13 @@ export function WalletPanel() {
                     </p>
                   </div>
                 )}
+                {!walletConnectConnector && (
+                  <p className="muted wallet-setup-note">
+                    WalletConnect is not enabled for this deployment. Set
+                    <code> NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID </code>
+                    in the deployment environment and redeploy to offer a separate mobile wallet connection.
+                  </p>
+                )}
               </>
             )}
 
