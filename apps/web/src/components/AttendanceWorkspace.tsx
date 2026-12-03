@@ -254,6 +254,7 @@ export function AttendanceWorkspace() {
       } as never;
       const estimatedGas = await publicClient.estimateContractGas(transactionRequest);
       const gasLimit = estimatedGas + estimatedGas / 5n;
+      setStatus("Gas estimate ready. Review and approve the transaction in your wallet…");
       const hash = await writeContractAsync({
         ...transactionRequest,
         gas: gasLimit,
