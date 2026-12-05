@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Html5Qrcode } from "html5-qrcode";
-import { useAccount, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 import { sepolia } from "wagmi/chains";
 import { studentAttendanceAbi } from "../lib/contract/abi";
 import { isStudentAttendanceConfigured, studentAttendanceAddress } from "../lib/contract/deployment";
@@ -18,6 +18,7 @@ const SCANNER_TX_SCOPE = "student-attendance";
 
 export function StudentAttendanceScanner() {
   const { address, isConnected } = useAccount();
+  const chainId = useChainId();
   // Receipt recovery is read-only and must work before the user reconnects a wallet.
   const publicClient = usePublicClient({ chainId: sepolia.id });
   const { writeContractAsync, isPending } = useWriteContract();
