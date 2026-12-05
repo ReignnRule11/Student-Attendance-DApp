@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Html5Qrcode } from "html5-qrcode";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, usePublicClient, useWriteContract } from "wagmi";
 import { sepolia } from "wagmi/chains";
 import { studentAttendanceAbi } from "../lib/contract/abi";
 import { isStudentAttendanceConfigured, studentAttendanceAddress } from "../lib/contract/deployment";
@@ -18,8 +18,8 @@ const SCANNER_TX_SCOPE = "student-attendance";
 
 export function StudentAttendanceScanner() {
   const { address, isConnected } = useAccount();
-  const chainId = useChainId();
-  const publicClient = usePublicClient();
+  // Receipt recovery is read-only and must work before the user reconnects a wallet.
+  const publicClient = usePublicClient({ chainId: sepolia.id });
   const { writeContractAsync, isPending } = useWriteContract();
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const scannerOpRef = useRef<"idle" | "starting" | "stopping">("idle");
@@ -54,9 +54,9 @@ export function StudentAttendanceScanner() {
   }, []);
 
   useEffect(() => {
-    if (!publicClient || !address || chainId !== sepolia.id || !contractConfigured) return;
+    if (!publicClient || !contractConfigured) return;
     const pending = loadPendingTransaction(SCANNER_TX_SCOPE);
-    if (!pending || pending.address.toLowerCase() !== address.toLowerCase()) return;
+    if (!pending) return;
 
     let cancelled = false;
 
@@ -86,7 +86,7 @@ export function StudentAttendanceScanner() {
     return () => {
       cancelled = true;
     };
-  }, [address, chainId, contractConfigured, publicClient]);
+  }, [contractConfigured, publicClient]);
 
   async function stopScanner() {
     if (scannerOpRef.current === "stopping") return;
