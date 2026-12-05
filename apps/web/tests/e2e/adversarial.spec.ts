@@ -408,6 +408,8 @@ test.describe("Adversarial frontend & integration checks", () => {
 
     await page.reload();
 
+    // Refresh must require a fresh wallet choice while read-only receipt recovery continues.
+    await expect(page.getByRole("button", { name: "Connect Wallet" })).toBeVisible();
     await expect(page.getByText("Recovered attendance transaction confirmed on Sepolia.")).toBeVisible();
   });
 });
