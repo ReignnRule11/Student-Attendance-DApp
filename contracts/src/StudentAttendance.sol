@@ -115,6 +115,7 @@ contract StudentAttendance {
                 break;
             }
         }
+        if (admin == account) admin = _adminRegistry[0];
         emit AdminUpdated(account, false, msg.sender);
     }
 
