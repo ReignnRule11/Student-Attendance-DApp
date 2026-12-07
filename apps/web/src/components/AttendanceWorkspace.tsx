@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { decodeEventLog, isAddress } from "viem";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient, useWriteContract, type Connector } from "wagmi";
 import { sepolia } from "wagmi/chains";
 import { studentAttendanceAbi } from "../lib/contract/abi";
 import { isStudentAttendanceConfigured, studentAttendanceAddress } from "../lib/contract/deployment";
@@ -67,20 +67,29 @@ function describeWalletError(error: unknown, depth = 0): string {
   return [...new Set(parts)].join(" | ").slice(0, 2400) || String(error);
 }
 
-async function inspectInjectedProvider(expectedAddress: string): Promise<string> {
-  if (typeof window === "undefined") return "injected provider diagnostics unavailable (server context)";
-  const provider = (window as Window & {
-    ethereum?: {
-      isMetaMask?: boolean;
-      isConnected?: () => boolean;
-      request?: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
-    };
-  }).ethereum;
-  if (!provider?.request) return "injected provider diagnostics unavailable (window.ethereum.request missing)";
-
+async function inspectWalletProvider(connector: Connector | undefined, expectedAddress: string): Promise<string> {
+  if (typeof window === "undefined") return "wallet provider diagnostics unavailable (server context)";
+  const connectorLabel = connector ? `${connector.name} (${connector.id})` : "unknown connector";
+  let provider: unknown;
+  let providerSource = "connector.getProvider";
+  try {
+    provider = await connector?.getProvider();
+  } catch (providerError) {
+    return `connector=${connectorLabel} | provider acquisition failed: ${describeWalletError(providerError)}`;
+  }
+  // WalletConnect providers are not required to be exposed as window.ethereum.
+  // Inspect the provider belonging to the active Wagmi connector first.
+  if (!provider || typeof (provider as { request?: unknown }).request !== "function") {
+    providerSource = "window.ethereum fallback";
+    provider = (window as Window & { ethereum?: unknown }).ethereum;
+  }
+  const request = (provider as { request?: (args: { method: string; params?: unknown[] }) => Promise<unknown> } | undefined)?.request;
+  if (typeof request !== "function") {
+    return `connector=${connectorLabel} | provider=${providerSource} unavailable | no EIP-1193 request method`;
+  }
   const [chainResult, accountsResult] = await Promise.allSettled([
-    provider.request({ method: "eth_chainId" }),
-    provider.request({ method: "eth_accounts" }),
+    request.call(provider, { method: "eth_chainId" }),
+    request.call(provider, { method: "eth_accounts" }),
   ]);
   const chainId = chainResult.status === "fulfilled" ? String(chainResult.value) : "unavailable: " + describeWalletError(chainResult.reason);
   const accounts = accountsResult.status === "fulfilled" && Array.isArray(accountsResult.value)
@@ -88,17 +97,22 @@ async function inspectInjectedProvider(expectedAddress: string): Promise<string>
     : [];
   const accountsError = accountsResult.status === "rejected" ? "unavailable: " + describeWalletError(accountsResult.reason) : "";
   const activeAccountMatches = accounts.some((value) => value.toLowerCase() === expectedAddress.toLowerCase());
+  const session = (provider as { session?: { topic?: string; namespaces?: Record<string, { chains?: string[]; accounts?: string[] }> } }).session;
+  const sessionChains = session?.namespaces ? Object.values(session.namespaces).flatMap((item) => item.chains ?? []) : [];
+  const sessionAccounts = session?.namespaces ? Object.values(session.namespaces).flatMap((item) => item.accounts ?? []) : [];
   return [
-    "provider=window.ethereum",
-    "isMetaMask=" + String(provider.isMetaMask ?? "unknown"),
-    "isConnected=" + String(provider.isConnected?.() ?? "unknown"),
-    "eth_chainId=" + chainId,
-    "eth_accounts=" + (accounts.length ? accounts.join(",") : accountsError || "empty"),
-    "connectedAccountMatches=" + String(activeAccountMatches),
-  ].join(" | ").slice(0, 1200);
+    `connector=${connectorLabel}`,
+    `provider=${providerSource}`,
+    `sessionTopic=${session?.topic ? "present" : "not exposed"}`,
+    `sessionChains=${sessionChains.join(",") || "not exposed"}`,
+    `sessionAccounts=${sessionAccounts.join(",") || "not exposed"}`,
+    `eth_chainId=${chainId}`,
+    `eth_accounts=${accounts.length ? accounts.join(",") : accountsError || "empty"}`,
+    `connectedAccountMatches=${activeAccountMatches}`,
+  ].join(" | ").slice(0, 1800);
 }
 export function AttendanceWorkspace() {
-  const { address, isConnected } = useAccount();
+  const { address, isConnected, connector: activeConnector } = useAccount();
   const chainId = useChainId();
   const publicClient = usePublicClient();
   const { writeContractAsync, isPending } = useWriteContract();
@@ -424,7 +438,7 @@ export function AttendanceWorkspace() {
         } as never);
       } catch (walletError) {
         const detail = describeWalletError(walletError);
-        const providerContext = await inspectInjectedProvider(submittingAddress);
+        const providerContext = await inspectWalletProvider(activeConnector, submittingAddress);
         throw new Error(
           `Wallet submission failed after Sepolia gas estimation succeeded. The wallet/provider rejected the request. Inspect the provider code, nested cause, and read-only provider state below. Wallet detail: ${detail}. Provider context: ${providerContext}`,
         );
