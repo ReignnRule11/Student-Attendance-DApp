@@ -67,7 +67,50 @@ function describeWalletError(error: unknown, depth = 0): string {
   return [...new Set(parts)].join(" | ").slice(0, 2400) || String(error);
 }
 
-async function inspectWalletProvider(connector: Connector | undefined, expectedAddress: string): Promise<string> {\n  if (typeof window === "undefined") return "wallet provider diagnostics unavailable (server context)";\n  const connectorLabel = connector ? `${connector.name} (${connector.id})` : "unknown connector";\n  let provider: unknown;\n  let providerSource = "connector.getProvider";\n  try {\n    provider = await connector?.getProvider();\n  } catch (providerError) {\n    return `connector=${connectorLabel} | provider acquisition failed: ${describeWalletError(providerError)}`;\n  }\n  // WalletConnect providers are not required to be exposed as window.ethereum.\n  // Inspect the provider belonging to the active Wagmi connector first.\n  if (!provider || typeof (provider as { request?: unknown }).request !== "function") {\n    providerSource = "window.ethereum fallback";\n    provider = (window as Window & { ethereum?: unknown }).ethereum;\n  }\n  const request = (provider as { request?: (args: { method: string; params?: unknown[] }) => Promise<unknown> } | undefined)?.request;\n  if (typeof request !== "function") {\n    return `connector=${connectorLabel} | provider=${providerSource} unavailable | no EIP-1193 request method`;\n  }\n  const [chainResult, accountsResult] = await Promise.allSettled([\n    request.call(provider, { method: "eth_chainId" }),\n    request.call(provider, { method: "eth_accounts" }),\n  ]);\n  const chainId = chainResult.status === "fulfilled" ? String(chainResult.value) : "unavailable: " + describeWalletError(chainResult.reason);\n  const accounts = accountsResult.status === "fulfilled" && Array.isArray(accountsResult.value)\n    ? accountsResult.value.filter((value): value is string => typeof value === "string")\n    : [];\n  const accountsError = accountsResult.status === "rejected" ? "unavailable: " + describeWalletError(accountsResult.reason) : "";\n  const activeAccountMatches = accounts.some((value) => value.toLowerCase() === expectedAddress.toLowerCase());\n  const session = (provider as { session?: { topic?: string; namespaces?: Record<string, { chains?: string[]; accounts?: string[] }> } }).session;\n  const sessionChains = session?.namespaces ? Object.values(session.namespaces).flatMap((item) => item.chains ?? []) : [];\n  const sessionAccounts = session?.namespaces ? Object.values(session.namespaces).flatMap((item) => item.accounts ?? []) : [];\n  return [\n    `connector=${connectorLabel}`,\n    `provider=${providerSource}`,\n    `sessionTopic=${session?.topic ? "present" : "not exposed"}`,\n    `sessionChains=${sessionChains.join(",") || "not exposed"}`,\n    `sessionAccounts=${sessionAccounts.join(",") || "not exposed"}`,\n    `eth_chainId=${chainId}`,\n    `eth_accounts=${accounts.length ? accounts.join(",") : accountsError || "empty"}`,\n    `connectedAccountMatches=${activeAccountMatches}`,\n  ].join(" | ").slice(0, 1800);\n}
+async function inspectWalletProvider(connector: Connector | undefined, expectedAddress: string): Promise<string> {
+  if (typeof window === "undefined") return "wallet provider diagnostics unavailable (server context)";
+  const connectorLabel = connector ? `${connector.name} (${connector.id})` : "unknown connector";
+  let provider: unknown;
+  let providerSource = "connector.getProvider";
+  try {
+    provider = await connector?.getProvider();
+  } catch (providerError) {
+    return `connector=${connectorLabel} | provider acquisition failed: ${describeWalletError(providerError)}`;
+  }
+  // WalletConnect providers are not required to be exposed as window.ethereum.
+  // Inspect the provider belonging to the active Wagmi connector first.
+  if (!provider || typeof (provider as { request?: unknown }).request !== "function") {
+    providerSource = "window.ethereum fallback";
+    provider = (window as Window & { ethereum?: unknown }).ethereum;
+  }
+  const request = (provider as { request?: (args: { method: string; params?: unknown[] }) => Promise<unknown> } | undefined)?.request;
+  if (typeof request !== "function") {
+    return `connector=${connectorLabel} | provider=${providerSource} unavailable | no EIP-1193 request method`;
+  }
+  const [chainResult, accountsResult] = await Promise.allSettled([
+    request.call(provider, { method: "eth_chainId" }),
+    request.call(provider, { method: "eth_accounts" }),
+  ]);
+  const chainId = chainResult.status === "fulfilled" ? String(chainResult.value) : "unavailable: " + describeWalletError(chainResult.reason);
+  const accounts = accountsResult.status === "fulfilled" && Array.isArray(accountsResult.value)
+    ? accountsResult.value.filter((value): value is string => typeof value === "string")
+    : [];
+  const accountsError = accountsResult.status === "rejected" ? "unavailable: " + describeWalletError(accountsResult.reason) : "";
+  const activeAccountMatches = accounts.some((value) => value.toLowerCase() === expectedAddress.toLowerCase());
+  const session = (provider as { session?: { topic?: string; namespaces?: Record<string, { chains?: string[]; accounts?: string[] }> } }).session;
+  const sessionChains = session?.namespaces ? Object.values(session.namespaces).flatMap((item) => item.chains ?? []) : [];
+  const sessionAccounts = session?.namespaces ? Object.values(session.namespaces).flatMap((item) => item.accounts ?? []) : [];
+  return [
+    `connector=${connectorLabel}`,
+    `provider=${providerSource}`,
+    `sessionTopic=${session?.topic ? "present" : "not exposed"}`,
+    `sessionChains=${sessionChains.join(",") || "not exposed"}`,
+    `sessionAccounts=${sessionAccounts.join(",") || "not exposed"}`,
+    `eth_chainId=${chainId}`,
+    `eth_accounts=${accounts.length ? accounts.join(",") : accountsError || "empty"}`,
+    `connectedAccountMatches=${activeAccountMatches}`,
+  ].join(" | ").slice(0, 1800);
+}
 export function AttendanceWorkspace() {
   const { address, isConnected, connector: activeConnector } = useAccount();
   const chainId = useChainId();
