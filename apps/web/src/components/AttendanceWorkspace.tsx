@@ -923,6 +923,49 @@ export function AttendanceWorkspace() {
 
             <article className="dashboard-card">
               <div className="card-header">
+                <p className="panel-label">STUDENT ACCESS</p>
+                <h3>Manage student eligibility</h3>
+                <p className="muted">Register student wallets so they can check in, or revoke access while preserving historical attendance.</p>
+              </div>
+              <label>
+                Student wallet address
+                <input
+                  value={studentAddress}
+                  onChange={(event) => setStudentAddress(event.target.value)}
+                  placeholder="0x…"
+                  spellCheck={false}
+                />
+              </label>
+              <div className="dashboard-actions">
+                <button
+                  type="button"
+                  className="primary-action"
+                  onClick={() =>
+                    isAddress(studentAddress)
+                      ? void sendTransaction("registerStudent", [studentAddress], "Student registered. They can now check in.")
+                      : setError("Enter a valid student wallet address.")
+                  }
+                  disabled={txBusy || !studentAddress || !isAdmin}
+                >
+                  Register student
+                </button>
+                <button
+                  type="button"
+                  className="secondary-action"
+                  onClick={() =>
+                    isAddress(studentAddress)
+                      ? void sendTransaction("revokeStudent", [studentAddress], "Student access revoked. Historical attendance remains available.")
+                      : setError("Enter a valid student wallet address.")
+                  }
+                  disabled={txBusy || !studentAddress || !isAdmin}
+                >
+                  Revoke student
+                </button>
+              </div>
+            </article>
+
+            <article className="dashboard-card">
+              <div className="card-header">
                 <p className="panel-label">MULTI-ADMIN GOVERNANCE</p>
                 <h3>Add another administrator</h3>
                 <p className="muted">
