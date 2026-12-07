@@ -320,10 +320,40 @@ export function AttendanceWorkspace() {
         functionName,
         args,
       } as const;
+      // Avoid simulating addAdmin when the target already has the role.
+      // This is a read-only guard: it prevents an expected AlreadyAuthorized()
+      // revert from being presented as an RPC failure or opening the wallet.
+      if (functionName === "addAdmin") {
+        const targetAddress = args[0] as `0x${string}`;
+        const targetIsAdmin = await publicClient.readContract({
+          address: contractAddress as `0x${string}`,
+          abi: studentAttendanceAbi,
+          functionName: "admins",
+          args: [targetAddress],
+        });
+        if (targetIsAdmin) {
+          setStatus("This wallet is already an administrator. No transaction was sent.");
+          return;
+        }
+      }
       try {
         await publicClient.estimateContractGas(transactionRequest as never);
       } catch (preflightError) {
         const detail = describeWalletError(preflightError) || String(preflightError);
+        if (functionName === "addAdmin" && /AlreadyAuthorized/i.test(detail)) {
+          const targetAddress = args[0] as `0x${string}`;
+          const targetIsAdmin = await publicClient.readContract({
+            address: contractAddress as `0x${string}`,
+            abi: studentAttendanceAbi,
+            functionName: "admins",
+            args: [targetAddress],
+          });
+          if (targetIsAdmin) {
+            setStatus("This wallet is already an administrator. No transaction was sent.");
+            return;
+          }
+          throw new Error("The contract returned AlreadyAuthorized(), but the target administrator read is false. No transaction was sent. Verify the deployed contract and role state before retrying.");
+        }
         if (/0x6027d27e/i.test(detail)) {
           throw new Error("This instructor is already authorized on Sepolia. No transaction was sent.");
         }
