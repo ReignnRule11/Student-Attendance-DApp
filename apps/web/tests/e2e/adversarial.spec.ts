@@ -1,14 +1,3 @@
-
-
-test("frontend contract ABI decodes the deployed NotAuthorized custom error", () => {
-  const revertData = encodeErrorResult({
-    abi: studentAttendanceAbi,
-    errorName: "NotAuthorized",
-  });
-  expect(revertData.slice(0, 10)).toBe("0xea8e4eb5");
-  expect(decodeErrorResult({ abi: studentAttendanceAbi, data: revertData }).errorName).toBe("NotAuthorized");
-});
-
 import { expect, test, type Page } from "@playwright/test";
 import { decodeErrorResult, decodeFunctionData, encodeErrorResult, encodeFunctionResult, parseAbi, toFunctionSelector } from "viem";
 import { studentAttendanceAbi } from "../../src/lib/contract/abi";
@@ -424,4 +413,13 @@ test.describe("Adversarial frontend & integration checks", () => {
     await expect(page.getByRole("button", { name: "Connect Wallet" })).toBeVisible();
     await expect(page.getByText("Recovered attendance transaction confirmed on Sepolia.")).toBeVisible();
   });
+});
+
+test("frontend contract ABI decodes the deployed NotAuthorized custom error", () => {
+  const revertData = encodeErrorResult({
+    abi: studentAttendanceAbi,
+    errorName: "NotAuthorized",
+  });
+  expect(revertData.slice(0, 10)).toBe("0xea8e4eb5");
+  expect(decodeErrorResult({ abi: studentAttendanceAbi, data: revertData }).errorName).toBe("NotAuthorized");
 });
