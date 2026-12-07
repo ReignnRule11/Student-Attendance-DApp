@@ -215,7 +215,7 @@ contract StudentAttendance {
     function rotateQrNonce(uint256 sessionId) external {
         Session storage session = sessions[sessionId];
         if (session.instructor == address(0)) revert InvalidSession();
-        if (msg.sender != admin && (msg.sender != session.instructor || !instructors[msg.sender])) {
+        if (!admins[msg.sender] && (msg.sender != session.instructor || !instructors[msg.sender])) {
             revert Unauthorized();
         }
         if (session.qrNonce == type(uint64).max) revert InvalidQrNonce();
