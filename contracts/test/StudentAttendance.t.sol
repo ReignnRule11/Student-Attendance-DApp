@@ -259,8 +259,9 @@ contract StudentAttendanceTest {
         require(attendance.instructors(proposed), "new admin lacks instructor access");
         require(attendance.pendingAdmin() == address(0), "pending admin not cleared");
 
-        vm.expectRevert(StudentAttendance.Unauthorized.selector);
+        vm.prank(proposed);
         attendance.authorizeInstructor(otherStudent);
+        require(attendance.instructors(otherStudent), "new admin cannot manage instructors");
     }
 
     function testAdminCannotProposeZeroAddress() public {
