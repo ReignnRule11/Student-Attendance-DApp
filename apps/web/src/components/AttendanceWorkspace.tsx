@@ -323,8 +323,12 @@ export function AttendanceWorkspace() {
       try {
         await publicClient.estimateContractGas(transactionRequest as never);
       } catch (preflightError) {
-        const detail = preflightError instanceof Error ? preflightError.message : String(preflightError);
-        const revertData = detail.match(/0x[a-fA-F0-9]{8,}/)?.[0];
+        const detail = describeWalletError(preflightError) || String(preflightError);
+        // Prefer the selector explicitly labelled by viem or revert data.
+        // A generic first-hex match can accidentally capture the contract address.
+        const revertData =
+          detail.match(/signature:\\s*(0x[a-fA-F0-9]{8,})/i)?.[1] ??
+          detail.match(/(?:revert data|data)\\s*[:=]\\s*(0x[a-fA-F0-9]{8,})/i)?.[1];
         let decodedErrorName = "";
         if (revertData) {
           try {
