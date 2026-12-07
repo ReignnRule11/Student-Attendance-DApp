@@ -1,6 +1,9 @@
 import type { Abi } from "viem";
 
 export const studentAttendanceAbi = [
+  { type: "function", name: "admins", stateMutability: "view", inputs: [{ name: "", type: "address" }], outputs: [{ name: "", type: "bool" }] },
+  { type: "function", name: "addAdmin", stateMutability: "nonpayable", inputs: [{ name: "account", type: "address" }], outputs: [] },
+  { type: "function", name: "removeAdmin", stateMutability: "nonpayable", inputs: [{ name: "account", type: "address" }], outputs: [] },
   { type: "function", name: "admin", stateMutability: "view", inputs: [], outputs: [{ name: "", type: "address" }] },
   { type: "function", name: "pendingAdmin", stateMutability: "view", inputs: [], outputs: [{ name: "", type: "address" }] },
   { type: "function", name: "proposeAdmin", stateMutability: "nonpayable", inputs: [{ name: "proposedAdmin", type: "address" }], outputs: [] },
@@ -25,6 +28,10 @@ export const studentAttendanceAbi = [
   { type: "function", name: "setSessionActive", stateMutability: "nonpayable", inputs: [{ name: "sessionId", type: "uint256" }, { name: "active", type: "bool" }], outputs: [] },
   { type: "function", name: "rotateQrNonce", stateMutability: "nonpayable", inputs: [{ name: "sessionId", type: "uint256" }], outputs: [] },
   { type: "function", name: "markAttendance", stateMutability: "nonpayable", inputs: [{ name: "sessionId", type: "uint256" }, { name: "expiresAt", type: "uint64" }, { name: "qrNonce", type: "uint64" }, { name: "signature", type: "bytes" }], outputs: [] },
+  { type: "event", name: "AdminUpdated", anonymous: false, inputs: [
+    { name: "account", type: "address", indexed: true }, { name: "authorized", type: "bool", indexed: false },
+    { name: "updatedBy", type: "address", indexed: true },
+  ] },
   { type: "event", name: "AdminTransferProposed", anonymous: false, inputs: [
     { name: "currentAdmin", type: "address", indexed: true }, { name: "proposedAdmin", type: "address", indexed: true },
   ] },
