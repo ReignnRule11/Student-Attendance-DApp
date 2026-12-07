@@ -1,5 +1,16 @@
+
+test("frontend contract ABI decodes the deployed NotAuthorized custom error", () => {
+  const revertData = encodeErrorResult({
+    abi: studentAttendanceAbi,
+    errorName: "NotAuthorized",
+  });
+  expect(revertData.slice(0, 10)).toBe("0xea8e4eb5");
+  expect(decodeErrorResult({ abi: studentAttendanceAbi, data: revertData }).errorName).toBe("NotAuthorized");
+});
+
 import { expect, test, type Page } from "@playwright/test";
-import { decodeFunctionData, encodeFunctionResult, parseAbi, toFunctionSelector } from "viem";
+import { decodeErrorResult, decodeFunctionData, encodeErrorResult, encodeFunctionResult, parseAbi, toFunctionSelector } from "viem";
+import { studentAttendanceAbi } from "../../src/lib/contract/abi";
 
 const CONTRACT_ADDRESS = "0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2";
 const OTHER_CONTRACT = "0x1111111111111111111111111111111111111111";
