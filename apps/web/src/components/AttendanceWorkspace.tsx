@@ -320,6 +320,26 @@ export function AttendanceWorkspace() {
         functionName,
         args,
       } as const;
+      // Avoid simulating student registration/revocation when the target
+      // already has the requested state. These checks are read-only and prevent
+      // expected custom-error reverts from being misreported as RPC failures.
+      if (functionName === "registerStudent" || functionName === "revokeStudent") {
+        const targetAddress = args[0] as `0x${string}`;
+        const targetIsRegistered = await publicClient.readContract({
+          address: contractAddress as `0x${string}`,
+          abi: studentAttendanceAbi,
+          functionName: "registeredStudents",
+          args: [targetAddress],
+        });
+        if (functionName === "registerStudent" && targetIsRegistered) {
+          setStatus("This wallet is already registered as a student. No transaction was sent.");
+          return;
+        }
+        if (functionName === "revokeStudent" && !targetIsRegistered) {
+          setStatus("This wallet is not registered as a student. No transaction was sent.");
+          return;
+        }
+      }
       // Avoid simulating addAdmin when the target already has the role.
       // This is a read-only guard: it prevents an expected AlreadyAuthorized()
       // revert from being presented as an RPC failure or opening the wallet.
