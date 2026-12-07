@@ -296,11 +296,11 @@ export function AttendanceWorkspace() {
       | "removeAdmin",
     args: readonly unknown[],
     successMessage: string,
-  ) => {
-    if (isSubmittingRef.current) return;
+  ): Promise<boolean> => {
+    if (isSubmittingRef.current) return false;
     if (!address || !contractAddress || !configured || !publicClient || !onSepolia) {
       setError("Connect a wallet on Sepolia first.");
-      return;
+      return false;
     }
     const submittingAddress = address;
     isSubmittingRef.current = true;
@@ -324,6 +324,24 @@ export function AttendanceWorkspace() {
         await publicClient.estimateContractGas(transactionRequest as never);
       } catch (preflightError) {
         const detail = preflightError instanceof Error ? preflightError.message : String(preflightError);
+        const revertData = detail.match(/0x[a-fA-F0-9]{8,}/)?.[0];
+        let decodedErrorName = "";
+        if (revertData) {
+          try {
+            decodedErrorName = decodeErrorResult({
+              abi: studentAttendanceAbi,
+              data: revertData as `0x${string}`,
+            }).errorName;
+          } catch {
+            // Preserve the original RPC detail if the provider omits complete revert data.
+          }
+        }
+        if (decodedErrorName === "NotAuthorized" && functionName === "revokeInstructor") {
+          throw new Error("The contract reports that this wallet is not currently authorized as an instructor. No transaction was sent. Refresh the instructor status before taking further action.");
+        }
+        if (decodedErrorName === "Unauthorized") {
+          throw new Error("The connected wallet is not authorized to perform this administrator action. No transaction was sent.");
+        }
         if (/0x6027d27e/i.test(detail)) {
           throw new Error("This instructor is already authorized on Sepolia. No transaction was sent.");
         }
@@ -369,9 +387,11 @@ export function AttendanceWorkspace() {
       setStatus(successMessage);
       await loadRoles();
       if (sessionIdInput.trim()) await loadSession(sessionIdInput.trim());
+      return true;
     } catch (txError) {
       setStatus("");
       setError(txError instanceof Error ? txError.message : "Transaction failed.");
+      return false;
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
@@ -508,7 +528,21 @@ export function AttendanceWorkspace() {
       }
 
       setStatus("Instructor access is active. Preparing the revocation transaction…");
-      await sendTransaction("revokeInstructor", [instructorAddress], "Instructor access revoked.");
+      const transactionConfirmed = await sendTransaction("revokeInstructor", [instructorAddress], "Instructor access revoked.");
+      if (!transactionConfirmed) {
+        const currentAuthorization = await publicClient.readContract({
+          address: contractAddress as `0x${string}`,
+          abi: studentAttendanceAbi,
+          functionName: "instructors",
+          args: [instructorAddress],
+        });
+        setInstructorAuthorization(currentAuthorization);
+        if (!currentAuthorization) {
+          setStatus("Instructor access is already revoked. No transaction was needed.");
+          setError("");
+        }
+        return;
+      }
       const refreshedAuthorization = await publicClient.readContract({
         address: contractAddress as `0x${string}`,
         abi: studentAttendanceAbi,
