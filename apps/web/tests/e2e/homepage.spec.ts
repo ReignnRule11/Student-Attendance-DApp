@@ -17,7 +17,7 @@ test("home page exposes the role-based attendance workspace", async ({ page }) =
 test("deployment status popover identifies the configured Sepolia contract", async ({ page }) => {
   await page.goto("/");
 
-  const contractAddress = "0x66d5E20AFEA78C97BefC47FaCd462D93b888C703";
+  const contractAddress = "0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2";
   await page.getByRole("button", { name: "Sepolia contract status" }).click();
 
   await expect(page.getByText(contractAddress)).toBeVisible();

@@ -486,6 +486,50 @@ export function AttendanceWorkspace() {
     }
   };
 
+  const revokeInstructor = async () => {
+    if (!publicClient || !contractAddress || !configured || !onSepolia || !isAddress(instructorAddress)) {
+      setError("Enter a valid instructor wallet address and connect to Sepolia.");
+      return;
+    }
+    setInstructorCheckLoading(true);
+    setError("");
+    setStatus("Checking instructor access on Sepolia…");
+    try {
+      const authorized = await publicClient.readContract({
+        address: contractAddress as `0x${string}`,
+        abi: studentAttendanceAbi,
+        functionName: "instructors",
+        args: [instructorAddress],
+      });
+      setInstructorAuthorization(authorized);
+      if (!authorized) {
+        setStatus("Instructor access is already revoked. No transaction is needed.");
+        return;
+      }
+
+      setStatus("Instructor access is active. Preparing the revocation transaction…");
+      await sendTransaction("revokeInstructor", [instructorAddress], "Instructor access revoked.");
+      const refreshedAuthorization = await publicClient.readContract({
+        address: contractAddress as `0x${string}`,
+        abi: studentAttendanceAbi,
+        functionName: "instructors",
+        args: [instructorAddress],
+      });
+      setInstructorAuthorization(refreshedAuthorization);
+      if (refreshedAuthorization) {
+        setStatus("");
+        setError("The transaction did not revoke instructor access. Check the transaction result on Sepolia Etherscan.");
+      } else {
+        setStatus("Instructor access is revoked on Sepolia.");
+      }
+    } catch (readError) {
+      setStatus("");
+      setError(readError instanceof Error ? readError.message : "Could not verify or revoke instructor access on Sepolia.");
+    } finally {
+      setInstructorCheckLoading(false);
+    }
+  };
+
   const checkStudent = async () => {
     if (!publicClient || !contractAddress || !configured || !isAddress(studentLookupAddress)) {
       setError("Enter a valid student wallet address.");
@@ -902,14 +946,10 @@ export function AttendanceWorkspace() {
                 <button
                   type="button"
                   className="secondary-action"
-                  onClick={() =>
-                    isAddress(instructorAddress)
-                      ? void sendTransaction("revokeInstructor", [instructorAddress], "Instructor revoked.")
-                      : setError("Enter a valid instructor wallet address.")
-                  }
-                  disabled={txBusy || !instructorAddress || !isAdmin}
+                  onClick={() => void revokeInstructor()}
+                  disabled={txBusy || instructorCheckLoading || !isAddress(instructorAddress) || !isAdmin}
                 >
-                  Revoke
+                  {instructorCheckLoading ? "Checking…" : "Revoke"}
                 </button>
               </div>
               {instructorAuthorization !== null && (
