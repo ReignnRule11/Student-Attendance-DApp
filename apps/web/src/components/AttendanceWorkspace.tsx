@@ -382,7 +382,7 @@ export function AttendanceWorkspace() {
       if (activeAddressRef.current?.toLowerCase() !== submittingAddress.toLowerCase()) {
         setStatus("");
         setError("Wallet changed while the transaction was confirming. Verify the result on Etherscan.");
-        return;
+        return false;
       }
       setStatus(successMessage);
       await loadRoles();
