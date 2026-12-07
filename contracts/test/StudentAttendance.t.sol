@@ -332,6 +332,15 @@ contract StudentAttendanceTest {
         require(!attendance.instructors(instructor), "instructor role not revoked");
     }
 
+    function testRemovingPrimaryAdminKeepsAnotherAdminAsPrimaryReference() public {
+        address secondAdmin = vm.addr(OTHER_KEY);
+        attendance.addAdmin(secondAdmin);
+        attendance.removeAdmin(address(this));
+        require(attendance.admin() == secondAdmin, "primary admin reference not updated");
+        require(!attendance.admins(address(this)), "removed admin still authorized");
+        require(attendance.admins(secondAdmin), "remaining admin lost authorization");
+    }
+
     function _sign(uint256 privateKey, uint256 id, uint64 nonce, uint64 expiry)
         private
         returns (bytes memory)
