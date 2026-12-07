@@ -66,6 +66,31 @@ contract StudentAttendanceTest {
         attendance.registerStudent(otherStudent);
     }
 
+
+    function testAdminCanRegisterStudent() public {
+        attendance.registerStudent(otherStudent);
+        require(attendance.registeredStudents(otherStudent), "admin did not register student");
+    }
+
+    function testAdminCanRevokeStudent() public {
+        attendance.registerStudent(otherStudent);
+        attendance.revokeStudent(otherStudent);
+        require(!attendance.registeredStudents(otherStudent), "admin did not revoke student");
+    }
+
+    function testAdminCanManageStudentWithoutInstructorRole() public {
+        address secondAdmin = vm.addr(OTHER_KEY);
+        attendance.addAdmin(secondAdmin);
+
+        vm.prank(secondAdmin);
+        attendance.registerStudent(otherStudent);
+        require(attendance.registeredStudents(otherStudent), "admin-only wallet cannot register student");
+
+        vm.prank(secondAdmin);
+        attendance.revokeStudent(otherStudent);
+        require(!attendance.registeredStudents(otherStudent), "admin-only wallet cannot revoke student");
+    }
+
     function testUnregisteredStudentCannotMarkAttendance() public {
         uint64 expiry = uint64(block.timestamp + 5 minutes);
         bytes memory signature = _sign(INSTRUCTOR_KEY, sessionId, 1, expiry);
