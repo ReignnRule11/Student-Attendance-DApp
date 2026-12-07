@@ -83,6 +83,11 @@ contract StudentAttendance {
         _;
     }
 
+    modifier onlyInstructorOrAdmin() {
+        if (!instructors[msg.sender] && !admins[msg.sender]) revert Unauthorized();
+        _;
+    }
+
     constructor() {
         admin = msg.sender;
         admins[msg.sender] = true;
@@ -162,8 +167,8 @@ contract StudentAttendance {
         emit InstructorUpdated(instructor, false);
     }
 
-    /// @notice Register a student. Instructors may register students for their institution.
-    function registerStudent(address student) external onlyInstructor {
+    /// @notice Register a student. Administrators and instructors can manage student eligibility.
+    function registerStudent(address student) external onlyInstructorOrAdmin {
         if (student == address(0)) revert ZeroAddress();
         if (registeredStudents[student]) revert AlreadyAuthorized();
         registeredStudents[student] = true;
@@ -171,8 +176,7 @@ contract StudentAttendance {
     }
 
     /// @notice Revoke a student's eligibility; historical attendance is not deleted.
-    function revokeStudent(address student) external {
-        if (!instructors[msg.sender]) revert Unauthorized();
+    function revokeStudent(address student) external onlyInstructorOrAdmin {
         if (!registeredStudents[student]) revert NotAuthorized();
         registeredStudents[student] = false;
         emit StudentUpdated(student, false, msg.sender);
