@@ -299,6 +299,38 @@ contract StudentAttendanceTest {
         attendance.setSessionActive(sessionId, false);
     }
 
+    function testAdminCanAddAnotherAdminWithoutRemovingExistingAdmin() public {
+        address secondAdmin = vm.addr(OTHER_KEY);
+        attendance.addAdmin(secondAdmin);
+        require(attendance.admins(address(this)), "original admin removed");
+        require(attendance.admins(secondAdmin), "second admin not added");
+        vm.prank(secondAdmin);
+        attendance.authorizeInstructor(otherStudent);
+        require(attendance.instructors(otherStudent), "second admin cannot manage instructors");
+    }
+
+    function testAdminCanAlsoHaveInstructorRoleRevoked() public {
+        address secondAdmin = vm.addr(OTHER_KEY);
+        attendance.addAdmin(secondAdmin);
+        attendance.authorizeInstructor(secondAdmin);
+        attendance.revokeInstructor(secondAdmin);
+        require(attendance.admins(secondAdmin), "admin role was removed");
+        require(!attendance.instructors(secondAdmin), "instructor role remains");
+    }
+
+    function testCannotRemoveLastAdmin() public {
+        vm.expectRevert(StudentAttendance.LastAdmin.selector);
+        attendance.removeAdmin(address(this));
+    }
+
+    function testSecondAdminCanRemoveInstructorRole() public {
+        address secondAdmin = vm.addr(OTHER_KEY);
+        attendance.addAdmin(secondAdmin);
+        vm.prank(secondAdmin);
+        attendance.revokeInstructor(instructor);
+        require(!attendance.instructors(instructor), "instructor role not revoked");
+    }
+
     function _sign(uint256 privateKey, uint256 id, uint64 nonce, uint64 expiry)
         private
         returns (bytes memory)
