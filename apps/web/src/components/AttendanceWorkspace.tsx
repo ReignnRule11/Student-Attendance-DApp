@@ -323,9 +323,37 @@ export function AttendanceWorkspace() {
       try {
         await publicClient.estimateContractGas(transactionRequest as never);
       } catch (preflightError) {
-        const detail = preflightError instanceof Error ? preflightError.message : String(preflightError);
+        const detail = describeWalletError(preflightError) || String(preflightError);
         if (/0x6027d27e/i.test(detail)) {
           throw new Error("This instructor is already authorized on Sepolia. No transaction was sent.");
+        }
+        if (functionName === "revokeInstructor" && /0xea8e4eb5/i.test(detail)) {
+          // NotAuthorized() is the contract's guard for an instructor who is
+          // already inactive. Re-read both roles to distinguish that state
+          // from an unexpected deployment/authorization mismatch.
+          const [stillInstructor, callerIsAdmin] = await Promise.all([
+            publicClient.readContract({
+              address: contractAddress as `0x${string}`,
+              abi: studentAttendanceAbi,
+              functionName: "instructors",
+              args: [args[0] as `0x${string}`],
+            }),
+            publicClient.readContract({
+              address: contractAddress as `0x${string}`,
+              abi: studentAttendanceAbi,
+              functionName: "admins",
+              args: [submittingAddress],
+            }),
+          ]);
+          setInstructorAuthorization(stillInstructor);
+          if (!stillInstructor) {
+            setStatus("Instructor access is already revoked. No transaction was sent.");
+            return;
+          }
+          if (!callerIsAdmin) {
+            throw new Error("The connected wallet is not an administrator on the deployed Sepolia contract. No transaction was sent.");
+          }
+          throw new Error("Sepolia returned NotAuthorized() even though the instructor and administrator role reads are both active. No transaction was sent. Verify the deployed contract address and bytecode before retrying.");
         }
         throw new Error(
           `Sepolia RPC preflight failed before MetaMask was opened. The transaction was not sent. RPC/simulation detail: ${detail}`,
