@@ -33,13 +33,13 @@ A wallet-based attendance system built on **Ethereum Sepolia**. Instructors crea
 
 The application uses wallet identity and smart-contract rules to record attendance without placing student names, email addresses, or matriculation numbers on-chain.
 
-The contract is the source of truth for instructor permissions, student registration, session state, QR authorization, and attendance records. The web application provides the user interface for those contract interactions.
+The contract is the source of truth for administrator and instructor permissions, student registration, session state, QR authorization, and attendance records. The web application provides the user interface for those contract interactions.
 
 ### Intended roles
 
 | Role | Main responsibilities |
 |---|---|
-| Administrator | Authorize and revoke instructors; propose and accept administrator handover |
+| Administrator | Add/remove other administrators; authorize and revoke instructors; manage sessions |
 | Instructor | Create sessions, register or revoke student wallets, manage owned sessions, issue QR authorizations |
 | Student | Connect a wallet, scan or enter an authorization, submit attendance, check personal attendance status |
 
@@ -122,10 +122,11 @@ The contract also checks that the signing instructor remains authorized, the stu
 
 ### Governance and revocation
 
-- The current administrator nominates a successor using `proposeAdmin`.
-- Only the nominated wallet can complete the transfer using `acceptAdmin`.
-- The accepted administrator is granted instructor access.
-- The previous administrator retains instructor access until separately revoked.
+- Any administrator can add another administrator using `addAdmin`; existing administrators remain authorized.
+- Any administrator can remove another administrator using `removeAdmin`, but the final remaining administrator cannot be removed.
+- Administrator membership is independent of instructor authorization. An administrator can have instructor access revoked and remain an administrator.
+- Administrators can manage instructor permissions and sessions; only authorized instructors can create sessions, register students, and issue attendance QR signatures.
+- The legacy two-step `proposeAdmin` / `acceptAdmin` handover remains available for changing the primary administrator reference. It does not remove the other administrators.
 - Revoking an instructor prevents new attendance submissions for that instructor's sessions and prevents the revoked instructor from managing those sessions.
 - Previously recorded attendance is not erased or rewritten.
 
