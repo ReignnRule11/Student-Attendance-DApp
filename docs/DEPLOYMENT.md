@@ -2,13 +2,14 @@
 
 ## Deployment status
 
-The original single-administrator contract was deployed to Ethereum Sepolia by the guarded GitHub Actions workflow. The multiple-administrator implementation is a new, non-upgradeable contract version and must be redeployed before the new role functions are available on-chain.
+The multiple-administrator implementation was successfully deployed to Ethereum Sepolia by the guarded GitHub Actions workflow on 2026-12-07. The earlier single-administrator deployment remains a legacy contract and is not upgradeable.
 
 - Network: Ethereum Sepolia (chain ID `11155111`)
-- Contract: [`0x66d5E20AFEA78C97BefC47FaCd462D93b888C703`](https://sepolia.etherscan.io/address/0x66d5E20AFEA78C97BefC47FaCd462D93b888C703)
-- Deployment workflow: [run #23 — successful](https://github.com/ReignnRule11/Student-Attendance-DApp/actions/runs/44317302407)
+- Current multi-role contract: [`0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2`](https://sepolia.etherscan.io/address/0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2)
+- Successful deployment job: [GitHub Actions job 146556216095](https://github.com/ReignnRule11/Student-Attendance-DApp/actions/runs/47797903944/job/146556216095)
+- Legacy single-admin contract: [`0x66d5E20AFEA78C97BefC47FaCd462D93b888C703`](https://sepolia.etherscan.io/address/0x66d5E20AFEA78C97BefC47FaCd462D93b888C703)
 
-The workflow completed the Foundry validation suite and reported successful on-chain execution. The address below is the legacy deployment. Do not use it for multiple-administrator operations. After the new contract is deployed, update `NEXT_PUBLIC_CONTRACT_ADDRESS` to the new address and redeploy the frontend. The updated frontend checks role membership through `admins(address)`. Etherscan source verification and live browser end-to-end tests remain separate release tasks.
+The deployment job completed formatting, build, 40 contract tests, elevated fuzz tests, deployer/network validation, and successful on-chain execution. The frontend configuration now defaults to the current multi-role address above. Redeploy the frontend so the production app uses this address. The updated frontend checks role membership through `admins(address)`. Etherscan source verification and live browser end-to-end tests remain separate release tasks.
 
 ## Release gates before using a real deployment wallet
 
