@@ -39,7 +39,7 @@ The contract is the source of truth for administrator and instructor permissions
 
 | Role | Main responsibilities |
 |---|---|
-| Administrator | Add/remove other administrators; authorize and revoke instructors; manage sessions |
+| Administrator | Add/remove other administrators; authorize and revoke instructors; register or revoke student wallets; manage sessions and QR controls |
 | Instructor | Create sessions, register or revoke student wallets, manage owned sessions, issue QR authorizations |
 | Student | Connect a wallet, scan or enter an authorization, submit attendance, check personal attendance status |
 
@@ -49,7 +49,7 @@ Role-specific controls are shown based on contract state. All state-changing ope
 
 - **Wallet connection:** connect an injected EVM wallet or, when configured, use WalletConnect for a separate mobile wallet session; the app enforces the Sepolia network.
 - **Instructor authorization:** administrator-controlled instructor access.
-- **Student registration:** instructors register or revoke student wallet addresses.
+- **Student management:** administrators and instructors can register or revoke student wallet eligibility; historical attendance remains intact after revocation.
 - **Session management:** create time-bounded sessions, pause or resume sessions, and rotate QR nonces.
 - **EIP-712 authorization:** instructors sign typed attendance messages bound to the chain, contract, session, nonce, and expiry.
 - **QR attendance:** generate QR codes for students to scan; manual payload entry is available as a camera alternative.
