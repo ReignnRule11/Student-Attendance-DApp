@@ -694,7 +694,7 @@ export function AttendanceWorkspace() {
                 type="button"
                 className="primary-action"
                 onClick={createSession}
-                disabled={txBusy || !startsAt || !endsAt || (!isInstructor && !isAdmin)}
+                disabled={txBusy || !startsAt || !endsAt || !isInstructor}
               >
                 Create session
               </button>
@@ -785,7 +785,7 @@ export function AttendanceWorkspace() {
                       ? void sendTransaction("registerStudent", [studentAddress], "Student registered.")
                       : setError("Enter a valid student wallet address.")
                   }
-                  disabled={txBusy || !studentAddress || (!isInstructor && !isAdmin)}
+                  disabled={txBusy || !studentAddress || !isInstructor}
                 >
                   Register
                 </button>
@@ -836,7 +836,7 @@ export function AttendanceWorkspace() {
             </article>
 
             <InstructorBackendPanel
-              canUseInstructorTools={Boolean(isConnected && onSepolia && configured && (isInstructor || isAdmin))}
+              canUseInstructorTools={Boolean(isConnected && onSepolia && configured && isInstructor)}
             />
           </div>
         </div>
