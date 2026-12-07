@@ -3,7 +3,7 @@ import { getAddress, isAddress, type Address } from "viem";
 export const SEPOLIA_CHAIN_ID = 11155111;
 const configuredAddress =
   process.env.NEXT_PUBLIC_CONTRACT_ADDRESS?.trim() ||
-  "0x66d5E20AFEA78C97BefC47FaCd462D93b888C703";
+  "0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2";
 
 export const studentAttendanceAddress: Address | undefined =
   configuredAddress && isAddress(configuredAddress)
