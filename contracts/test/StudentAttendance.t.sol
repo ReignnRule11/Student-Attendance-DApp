@@ -66,6 +66,17 @@ contract StudentAttendanceTest {
         attendance.registerStudent(otherStudent);
     }
 
+    function testSecondaryAdminCanRotateAnySessionQrNonce() public {
+        address secondAdmin = vm.addr(OTHER_KEY);
+        attendance.addAdmin(secondAdmin);
+
+        vm.prank(secondAdmin);
+        attendance.rotateQrNonce(sessionId);
+
+        (,,, uint64 nonce,) = attendance.sessions(sessionId);
+        require(nonce == 2, "secondary admin could not rotate QR nonce");
+    }
+
     function testAdminCanRegisterStudent() public {
         attendance.registerStudent(otherStudent);
         require(attendance.registeredStudents(otherStudent), "admin did not register student");
