@@ -66,7 +66,6 @@ contract StudentAttendanceTest {
         attendance.registerStudent(otherStudent);
     }
 
-
     function testAdminCanRegisterStudent() public {
         attendance.registerStudent(otherStudent);
         require(attendance.registeredStudents(otherStudent), "admin did not register student");
@@ -84,11 +83,15 @@ contract StudentAttendanceTest {
 
         vm.prank(secondAdmin);
         attendance.registerStudent(otherStudent);
-        require(attendance.registeredStudents(otherStudent), "admin-only wallet cannot register student");
+        require(
+            attendance.registeredStudents(otherStudent), "admin-only wallet cannot register student"
+        );
 
         vm.prank(secondAdmin);
         attendance.revokeStudent(otherStudent);
-        require(!attendance.registeredStudents(otherStudent), "admin-only wallet cannot revoke student");
+        require(
+            !attendance.registeredStudents(otherStudent), "admin-only wallet cannot revoke student"
+        );
     }
 
     function testUnregisteredStudentCannotMarkAttendance() public {
