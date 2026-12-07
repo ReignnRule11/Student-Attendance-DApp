@@ -21,6 +21,7 @@ contract StudentAttendance {
     address public pendingAdmin;
     uint256 public nextSessionId = 1;
 
+    mapping(address => bool) public admins;
     mapping(address => bool) public instructors;
     mapping(address => bool) public registeredStudents;
 
@@ -49,10 +50,12 @@ contract StudentAttendance {
     error InvalidSignature();
     error NoPendingAdmin();
     error InvalidAdminProposal();
+    error LastAdmin();
 
     event InstructorUpdated(address indexed instructor, bool authorized);
     event AdminTransferProposed(address indexed currentAdmin, address indexed proposedAdmin);
     event AdminTransferred(address indexed previousAdmin, address indexed newAdmin);
+    event AdminUpdated(address indexed account, bool authorized, address indexed updatedBy);
     event StudentUpdated(address indexed student, bool registered, address indexed updatedBy);
     event SessionCreated(
         uint256 indexed sessionId,
@@ -71,7 +74,7 @@ contract StudentAttendance {
     );
 
     modifier onlyAdmin() {
-        if (msg.sender != admin) revert Unauthorized();
+        if (!admins[msg.sender]) revert Unauthorized();
         _;
     }
 
@@ -82,8 +85,37 @@ contract StudentAttendance {
 
     constructor() {
         admin = msg.sender;
+        admins[msg.sender] = true;
+        _adminRegistry.push(msg.sender);
         instructors[msg.sender] = true;
+        emit AdminUpdated(msg.sender, true, msg.sender);
         emit InstructorUpdated(msg.sender, true);
+    }
+
+    address[] private _adminRegistry;
+
+    /// @notice Add another administrator without removing existing administrators.
+    function addAdmin(address account) external onlyAdmin {
+        if (account == address(0)) revert ZeroAddress();
+        if (admins[account]) revert AlreadyAuthorized();
+        admins[account] = true;
+        _adminRegistry.push(account);
+        emit AdminUpdated(account, true, msg.sender);
+    }
+
+    /// @notice Remove an administrator while preserving at least one administrator.
+    function removeAdmin(address account) external onlyAdmin {
+        if (!admins[account]) revert NotAuthorized();
+        if (_adminRegistry.length <= 1) revert LastAdmin();
+        admins[account] = false;
+        for (uint256 i; i < _adminRegistry.length; ++i) {
+            if (_adminRegistry[i] == account) {
+                _adminRegistry[i] = _adminRegistry[_adminRegistry.length - 1];
+                _adminRegistry.pop();
+                break;
+            }
+        }
+        emit AdminUpdated(account, false, msg.sender);
     }
 
     /// @notice Propose a two-step administrator transfer.
@@ -102,6 +134,11 @@ contract StudentAttendance {
         address previousAdmin = admin;
         admin = msg.sender;
         pendingAdmin = address(0);
+        if (!admins[msg.sender]) {
+            admins[msg.sender] = true;
+            _adminRegistry.push(msg.sender);
+            emit AdminUpdated(msg.sender, true, msg.sender);
+        }
         if (!instructors[msg.sender]) {
             instructors[msg.sender] = true;
             emit InstructorUpdated(msg.sender, true);
@@ -119,7 +156,7 @@ contract StudentAttendance {
 
     /// @notice Revoke instructor privileges. Their active sessions become unusable for new attendance.
     function revokeInstructor(address instructor) external onlyAdmin {
-        if (!instructors[instructor] || instructor == admin) revert NotAuthorized();
+        if (!instructors[instructor]) revert NotAuthorized();
         instructors[instructor] = false;
         emit InstructorUpdated(instructor, false);
     }
