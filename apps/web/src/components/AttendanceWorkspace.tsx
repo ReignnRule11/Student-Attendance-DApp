@@ -171,6 +171,7 @@ export function AttendanceWorkspace() {
       // into a false "unregistered" result, and multicall gateways can time out.
       const results = await Promise.allSettled([
         publicClient.readContract({ address: contractAddress as `0x${string}`, abi: studentAttendanceAbi, functionName: "admin" }),
+        publicClient.readContract({ address: contractAddress as `0x${string}`, abi: studentAttendanceAbi, functionName: "admins", args: [targetAddress] }),
         publicClient.readContract({ address: contractAddress as `0x${string}`, abi: studentAttendanceAbi, functionName: "pendingAdmin" }),
         publicClient.readContract({ address: contractAddress as `0x${string}`, abi: studentAttendanceAbi, functionName: "instructors", args: [targetAddress] }),
         publicClient.readContract({ address: contractAddress as `0x${string}`, abi: studentAttendanceAbi, functionName: "registeredStudents", args: [targetAddress] }),
@@ -178,12 +179,15 @@ export function AttendanceWorkspace() {
       if (activeAddressRef.current?.toLowerCase() !== targetAddress.toLowerCase()) return;
 
       const failures: string[] = [];
-      const [admin, pendingAdmin, instructor, student] = results;
+      const [admin, adminRole, pendingAdmin, instructor, student] = results;
 
       if (admin.status === "fulfilled") {
         setAdminAddress(admin.value);
-        setIsAdmin(admin.value.toLowerCase() === targetAddress.toLowerCase());
-      } else failures.push("administrator");
+      } else failures.push("administrator reference");
+
+      if (adminRole.status === "fulfilled") {
+        setIsAdmin(adminRole.value);
+      } else failures.push("administrator role");
 
       if (pendingAdmin.status === "fulfilled") {
         setPendingAdminAddress(pendingAdmin.value);
@@ -287,7 +291,9 @@ export function AttendanceWorkspace() {
       | "setSessionActive"
       | "rotateQrNonce"
       | "proposeAdmin"
-      | "acceptAdmin",
+      | "acceptAdmin"
+      | "addAdmin"
+      | "removeAdmin",
     args: readonly unknown[],
     successMessage: string,
   ) => {
@@ -917,10 +923,10 @@ export function AttendanceWorkspace() {
 
             <article className="dashboard-card">
               <div className="card-header">
-                <p className="panel-label">GOVERNANCE</p>
-                <h3>Propose admin transfer</h3>
+                <p className="panel-label">MULTI-ADMIN GOVERNANCE</p>
+                <h3>Add another administrator</h3>
                 <p className="muted">
-                  Two-step handover: the nominated wallet must connect and accept before control transfers.
+                  Add a second administrator while retaining the existing administrators. This does not transfer ownership.
                 </p>
               </div>
               <label>
@@ -937,12 +943,22 @@ export function AttendanceWorkspace() {
                 className="secondary-action"
                 onClick={() =>
                   isAddress(newAdminAddress)
-                    ? void sendTransaction("proposeAdmin", [newAdminAddress], "Administrator transfer proposed.")
+                    ? void sendTransaction("addAdmin", [newAdminAddress], "Additional administrator added. Existing administrators remain authorized.")
                     : setError("Enter a valid administrator wallet address.")
                 }
                 disabled={txBusy || !newAdminAddress || !isAdmin}
               >
-                Propose transfer
+                Add administrator
+              </button>
+              <button
+                type="button"
+                className="secondary-action"
+                onClick={() => isAddress(newAdminAddress)
+                  ? void sendTransaction("removeAdmin", [newAdminAddress], "Administrator access revoked.")
+                  : setError("Enter a valid administrator wallet address.")}
+                disabled={txBusy || !newAdminAddress || !isAdmin}
+              >
+                Remove administrator
               </button>
               {pendingAdminAddress && pendingAdminAddress !== "0x0000000000000000000000000000000000000000" && (
                 <p className="notice-message">Pending administrator: {shortAddress(pendingAdminAddress)}</p>
