@@ -1,4 +1,5 @@
 
+
 test("frontend contract ABI decodes the deployed NotAuthorized custom error", () => {
   const revertData = encodeErrorResult({
     abi: studentAttendanceAbi,
