@@ -199,7 +199,7 @@ contract StudentAttendance {
     function setSessionActive(uint256 sessionId, bool active) external {
         Session storage session = sessions[sessionId];
         if (session.instructor == address(0)) revert InvalidSession();
-        if (msg.sender != admin && (msg.sender != session.instructor || !instructors[msg.sender])) {
+        if (!admins[msg.sender] && (msg.sender != session.instructor || !instructors[msg.sender])) {
             revert Unauthorized();
         }
         session.active = active;
