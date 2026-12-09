@@ -347,11 +347,11 @@ export function AttendanceWorkspace() {
         });
         if (functionName === "registerStudent" && targetIsRegistered) {
           setStatus("This wallet is already registered as a student. No transaction was sent.");
-          return;
+          return false;
         }
         if (functionName === "revokeStudent" && !targetIsRegistered) {
           setStatus("This wallet is not registered as a student. No transaction was sent.");
-          return;
+          return false;
         }
       }
       // Avoid simulating addAdmin when the target already has the role.
@@ -367,7 +367,7 @@ export function AttendanceWorkspace() {
         });
         if (targetIsAdmin) {
           setStatus("This wallet is already an administrator. No transaction was sent.");
-          return;
+          return false;
         }
       }
       try {
@@ -384,7 +384,7 @@ export function AttendanceWorkspace() {
           });
           if (targetIsAdmin) {
             setStatus("This wallet is already an administrator. No transaction was sent.");
-            return;
+            return false;
           }
           throw new Error("The contract returned AlreadyAuthorized(), but the target administrator read is false. No transaction was sent. Verify the deployed contract and role state before retrying.");
         }
@@ -412,7 +412,7 @@ export function AttendanceWorkspace() {
           setInstructorAuthorization(stillInstructor);
           if (!stillInstructor) {
             setStatus("Instructor access is already revoked. No transaction was sent.");
-            return;
+            return false;
           }
           if (!callerIsAdmin) {
             throw new Error("The connected wallet is not an administrator on the deployed Sepolia contract. No transaction was sent.");
