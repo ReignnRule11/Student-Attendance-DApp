@@ -1,6 +1,21 @@
 import type { Abi } from "viem";
 
 export const studentAttendanceAbi = [
+  { type: "error", name: "ZeroAddress", inputs: [] },
+  { type: "error", name: "Unauthorized", inputs: [] },
+  { type: "error", name: "AlreadyAuthorized", inputs: [] },
+  { type: "error", name: "NotAuthorized", inputs: [] },
+  { type: "error", name: "InvalidSession", inputs: [] },
+  { type: "error", name: "InvalidTimeRange", inputs: [] },
+  { type: "error", name: "SessionNotActive", inputs: [] },
+  { type: "error", name: "StudentNotRegistered", inputs: [] },
+  { type: "error", name: "AlreadyAttended", inputs: [] },
+  { type: "error", name: "AuthorizationExpired", inputs: [] },
+  { type: "error", name: "InvalidQrNonce", inputs: [] },
+  { type: "error", name: "InvalidSignature", inputs: [] },
+  { type: "error", name: "NoPendingAdmin", inputs: [] },
+  { type: "error", name: "InvalidAdminProposal", inputs: [] },
+  { type: "error", name: "LastAdmin", inputs: [] },
   { type: "function", name: "admins", stateMutability: "view", inputs: [{ name: "", type: "address" }], outputs: [{ name: "", type: "bool" }] },
   { type: "function", name: "addAdmin", stateMutability: "nonpayable", inputs: [{ name: "account", type: "address" }], outputs: [] },
   { type: "function", name: "removeAdmin", stateMutability: "nonpayable", inputs: [{ name: "account", type: "address" }], outputs: [] },

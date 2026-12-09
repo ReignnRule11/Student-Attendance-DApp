@@ -310,11 +310,11 @@ export function AttendanceWorkspace() {
       | "removeAdmin",
     args: readonly unknown[],
     successMessage: string,
-  ) => {
-    if (isSubmittingRef.current) return;
+  ): Promise<boolean> => {
+    if (isSubmittingRef.current) return false;
     if (!address || !contractAddress || !configured || !publicClient || !onSepolia) {
       setError("Connect a wallet on Sepolia first.");
-      return;
+      return false;
     }
     const submittingAddress = address;
     isSubmittingRef.current = true;
@@ -347,11 +347,11 @@ export function AttendanceWorkspace() {
         });
         if (functionName === "registerStudent" && targetIsRegistered) {
           setStatus("This wallet is already registered as a student. No transaction was sent.");
-          return;
+          return false;
         }
         if (functionName === "revokeStudent" && !targetIsRegistered) {
           setStatus("This wallet is not registered as a student. No transaction was sent.");
-          return;
+          return false;
         }
       }
       // Avoid simulating addAdmin when the target already has the role.
@@ -367,7 +367,7 @@ export function AttendanceWorkspace() {
         });
         if (targetIsAdmin) {
           setStatus("This wallet is already an administrator. No transaction was sent.");
-          return;
+          return false;
         }
       }
       try {
@@ -384,7 +384,7 @@ export function AttendanceWorkspace() {
           });
           if (targetIsAdmin) {
             setStatus("This wallet is already an administrator. No transaction was sent.");
-            return;
+            return false;
           }
           throw new Error("The contract returned AlreadyAuthorized(), but the target administrator read is false. No transaction was sent. Verify the deployed contract and role state before retrying.");
         }
@@ -412,7 +412,7 @@ export function AttendanceWorkspace() {
           setInstructorAuthorization(stillInstructor);
           if (!stillInstructor) {
             setStatus("Instructor access is already revoked. No transaction was sent.");
-            return;
+            return false;
           }
           if (!callerIsAdmin) {
             throw new Error("The connected wallet is not an administrator on the deployed Sepolia contract. No transaction was sent.");
@@ -456,14 +456,16 @@ export function AttendanceWorkspace() {
       if (activeAddressRef.current?.toLowerCase() !== submittingAddress.toLowerCase()) {
         setStatus("");
         setError("Wallet changed while the transaction was confirming. Verify the result on Etherscan.");
-        return;
+        return false;
       }
       setStatus(successMessage);
       await loadRoles();
       if (sessionIdInput.trim()) await loadSession(sessionIdInput.trim());
+      return true;
     } catch (txError) {
       setStatus("");
       setError(txError instanceof Error ? txError.message : "Transaction failed.");
+      return false;
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
@@ -600,7 +602,21 @@ export function AttendanceWorkspace() {
       }
 
       setStatus("Instructor access is active. Preparing the revocation transaction…");
-      await sendTransaction("revokeInstructor", [instructorAddress], "Instructor access revoked.");
+      const transactionConfirmed = await sendTransaction("revokeInstructor", [instructorAddress], "Instructor access revoked.");
+      if (!transactionConfirmed) {
+        const currentAuthorization = await publicClient.readContract({
+          address: contractAddress as `0x${string}`,
+          abi: studentAttendanceAbi,
+          functionName: "instructors",
+          args: [instructorAddress],
+        });
+        setInstructorAuthorization(currentAuthorization);
+        if (!currentAuthorization) {
+          setStatus("Instructor access is already revoked. No transaction was needed.");
+          setError("");
+        }
+        return;
+      }
       const refreshedAuthorization = await publicClient.readContract({
         address: contractAddress as `0x${string}`,
         abi: studentAttendanceAbi,
