@@ -206,3 +206,87 @@ export async function downloadSessionCsv(token: string, sessionId: string): Prom
   link.remove();
   URL.revokeObjectURL(url);
 }
+
+
+/**
+ * Best-effort, device-local cache for public chain-derived report data.
+ * Personal roster fields (names, email addresses and matric numbers) are
+ * deliberately excluded from offline persistence.
+ */
+const OFFLINE_CACHE_PREFIX = "student-attendance-public-cache:";
+type OfflineCache<T> = { cachedAt: number; value: T };
+
+function readOfflineCache<T>(key: string): OfflineCache<T> | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(`${OFFLINE_CACHE_PREFIX}${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<OfflineCache<T>>;
+    if (typeof parsed.cachedAt !== "number" || parsed.cachedAt <= 0 || !("value" in parsed)) return null;
+    return parsed as OfflineCache<T>;
+  } catch {
+    return null;
+  }
+}
+
+function writeOfflineCache<T>(key: string, value: T): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      `${OFFLINE_CACHE_PREFIX}${key}`,
+      JSON.stringify({ cachedAt: Date.now(), value } satisfies OfflineCache<T>),
+    );
+  } catch {
+    // Offline cache is an enhancement; quota/private-mode failures must not block the app.
+  }
+}
+
+export function cacheOfflineSessions(sessions: IndexedSessionSummary[]): void {
+  writeOfflineCache("sessions", sessions);
+}
+
+export function loadOfflineSessions(): OfflineCache<IndexedSessionSummary[]> | null {
+  return readOfflineCache<IndexedSessionSummary[]>("sessions");
+}
+
+export function cacheOfflineAttendance(sessionId: string, attendance: AttendanceReportRow[]): void {
+  // Names, email and matric numbers are personal profile data; never persist them here.
+  const publicRows = attendance.map((row) => ({
+    ...row,
+    fullName: null,
+    email: null,
+    matricNo: null,
+  }));
+  writeOfflineCache(`attendance:${sessionId}`, publicRows);
+}
+
+export function loadOfflineAttendance(
+  sessionId: string,
+): OfflineCache<AttendanceReportRow[]> | null {
+  return readOfflineCache<AttendanceReportRow[]>(`attendance:${sessionId}`);
+}
+
+
+export function downloadOfflineSessionCsv(sessionId: string): boolean {
+  const cached = loadOfflineAttendance(sessionId);
+  if (!cached || typeof document === "undefined") return false;
+  const columns = ["sessionId", "studentAddress", "recordedAt", "txHash"];
+  const escapeCsv = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
+  const rows = cached.value.map((row) => [
+    sessionId,
+    row.studentAddress,
+    row.recordedAt,
+    row.txHash,
+  ]);
+  const csv = [columns, ...rows].map((row) => row.map(escapeCsv).join(",")).join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `session-${sessionId}-attendance-offline.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  return true;
+}

@@ -6,12 +6,17 @@ import { useAccount, useSignMessage } from "wagmi";
 import {
   ApiRequestError,
   clearApiSession,
+  cacheOfflineAttendance,
+  cacheOfflineSessions,
+  downloadOfflineSessionCsv,
   downloadSessionCsv,
   fetchBackendHealth,
   fetchIndexedSessions,
   fetchRoster,
   fetchSessionAttendance,
   isBackendConfigured,
+  loadOfflineAttendance,
+  loadOfflineSessions,
   loadSavedApiSession,
   requestAuthNonce,
   saveApiSession,
@@ -62,6 +67,7 @@ export function InstructorBackendPanel({
     ]);
     setRoster(rosterRes.students);
     setSessions(sessionsRes.sessions);
+    cacheOfflineSessions(sessionsRes.sessions);
   }, []);
 
   useEffect(() => {
@@ -101,7 +107,14 @@ export function InstructorBackendPanel({
           setAuthSession(null);
           setStatus("Backend session expired. Sign in again.");
         } else {
-          setError(err instanceof Error ? err.message : "Could not load backend data.");
+          const cached = loadOfflineSessions();
+          if (cached) {
+            setSessions(cached.value);
+            setStatus(`API unavailable. Showing device-cached session data from ${new Date(cached.cachedAt).toLocaleString()} (may be stale).`);
+            setError("");
+          } else {
+            setError(err instanceof Error ? err.message : "Could not load backend data.");
+          }
         }
       });
     }
@@ -202,8 +215,17 @@ export function InstructorBackendPanel({
       const res = await fetchSessionAttendance(authSession.token, sessionId);
       setSelectedSessionId(sessionId);
       setAttendanceRows(res.attendance);
+      cacheOfflineAttendance(sessionId, res.attendance);
     } catch (err) {
-      handleApiFailure(err, "Could not load session attendance.");
+      const cached = loadOfflineAttendance(sessionId);
+      if (cached) {
+        setSelectedSessionId(sessionId);
+        setAttendanceRows(cached.value);
+        setStatus(`API unavailable. Showing cached on-chain attendance for session #${sessionId} from ${new Date(cached.cachedAt).toLocaleString()}. Profile names are hidden offline.`);
+        setError("");
+      } else {
+        handleApiFailure(err, "Could not load session attendance.");
+      }
     } finally {
       setBusy(false);
     }
@@ -215,7 +237,13 @@ export function InstructorBackendPanel({
     try {
       await downloadSessionCsv(authSession.token, sessionId);
     } catch (err) {
-      handleApiFailure(err, "CSV export failed.");
+      if (downloadOfflineSessionCsv(sessionId)) {
+        const cached = loadOfflineAttendance(sessionId);
+        setStatus(`API unavailable. Exported cached on-chain attendance from ${cached ? new Date(cached.cachedAt).toLocaleString() : "device cache"}; names and matric numbers are not included.`);
+        setError("");
+      } else {
+        handleApiFailure(err, "CSV export failed.");
+      }
     }
   }
 
