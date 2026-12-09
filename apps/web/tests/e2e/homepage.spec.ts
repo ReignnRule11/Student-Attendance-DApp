@@ -1,17 +1,16 @@
 import { expect, test } from "@playwright/test";
 
-test("home page exposes the role-based attendance workspace", async ({ page }) => {
+test("guest default screen shows role overview until a wallet is connected", async ({ page }) => {
   await page.goto("/");
 
   await expect(page.getByRole("link", { name: "Student Attendance home" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Check In" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Instructor" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Admin" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Scan and record attendance" })).toBeVisible();
-
-  await page.getByRole("tab", { name: "Instructor" }).click();
-  await expect(page.getByRole("heading", { name: "Generate attendance QR" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Create or load a session" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Connect Wallet" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Connect your wallet to open your role view/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Check In" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Run Sessions" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Governance" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Generate attendance QR" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Scan and record attendance" })).toHaveCount(0);
 });
 
 test("deployment status popover identifies the configured Sepolia contract", async ({ page }) => {
@@ -26,13 +25,6 @@ test("deployment status popover identifies the configured Sepolia contract", asy
     `https://sepolia.etherscan.io/address/${contractAddress}`,
   );
   await expect(page.getByRole("button", { name: /Recheck|Checking…/ })).toBeVisible();
-});
-
-test("student submission remains disabled until a wallet is connected", async ({ page }) => {
-  await page.goto("/");
-
-  await expect(page.getByRole("button", { name: "Submit attendance" })).toBeDisabled();
-  await expect(page.getByLabel("Or paste the QR payload")).toBeVisible();
 });
 
 test("PWA manifest and service worker are available", async ({ page, request }) => {
@@ -62,8 +54,7 @@ test("main workflows fit common mobile and tablet viewports without horizontal o
     }));
     expect(dimensions.documentWidth, `horizontal overflow at ${width}px`).toBeLessThanOrEqual(dimensions.viewportWidth);
   }
-  await expect(page.getByRole("tab", { name: "Check In" })).toBeVisible();
-  await expect(page.getByLabel("Or paste the QR payload")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Connect Wallet" })).toBeVisible();
 });
 
 test("cached application shell can reopen while offline", async ({ page, context }) => {
@@ -77,5 +68,5 @@ test("cached application shell can reopen while offline", async ({ page, context
 
   await context.setOffline(true);
   await page.reload({ waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("heading", { name: "Scan and record attendance" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Connect your wallet to open your role view/i })).toBeVisible();
 });

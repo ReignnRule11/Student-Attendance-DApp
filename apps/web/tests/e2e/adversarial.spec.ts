@@ -389,7 +389,7 @@ test.describe("Adversarial frontend & integration checks", () => {
     page.on("pageerror", (err) => pageErrors.push(err.message));
 
     await setupMockWalletAndRpc(page);
-    await page.goto("/");
+    await connectMockWallet(page);
 
     const cameraBtn = page.getByRole("button", { name: "Open camera scanner" });
     await cameraBtn.click();

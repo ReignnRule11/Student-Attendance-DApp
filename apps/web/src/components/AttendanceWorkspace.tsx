@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { decodeEventLog, isAddress } from "viem";
-import { useAccount, useChainId, usePublicClient, useWriteContract, type Connector } from "wagmi";
+import { useAccount, useChainId, usePublicClient, useSwitchChain, useWriteContract, type Connector } from "wagmi";
 import { sepolia } from "wagmi/chains";
 import { studentAttendanceAbi } from "../lib/contract/abi";
 import { isStudentAttendanceConfigured, studentAttendanceAddress } from "../lib/contract/deployment";
@@ -29,6 +29,15 @@ type SessionView = {
 };
 
 const DASHBOARD_TX_SCOPE = "role-dashboard";
+const subscribeNoop = () => () => {};
+
+function useHasPendingScannerTx(): boolean {
+  return useSyncExternalStore(
+    subscribeNoop,
+    () => loadPendingTransaction("student-attendance") !== null,
+    () => false,
+  );
+}
 
 function dateLabel(timestamp: bigint) {
   return new Date(Number(timestamp) * 1000).toLocaleString();
@@ -116,6 +125,7 @@ export function AttendanceWorkspace() {
   const { address, isConnected, connector: activeConnector } = useAccount();
   const chainId = useChainId();
   const publicClient = usePublicClient();
+  const { switchChain, isPending: isSwitching } = useSwitchChain();
   const { writeContractAsync, isPending } = useWriteContract();
   const isSubmittingRef = useRef(false);
   const activeAddressRef = useRef(address);
@@ -127,8 +137,14 @@ export function AttendanceWorkspace() {
   const contractAddress = studentAttendanceAddress;
   const configured = isStudentAttendanceConfigured;
   const onSepolia = chainId === sepolia.id;
+  const hasPendingCheckIn = useHasPendingScannerTx();
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("checkin");
+  const [selectedTabState, setSelectedTabState] = useState<{
+    address: string | undefined;
+    tab: WorkspaceTab;
+  } | null>(null);
+  const selectedTab =
+    selectedTabState && selectedTabState.address === address ? selectedTabState.tab : null;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const txBusy = isPending || isSubmitting;
 
@@ -139,6 +155,7 @@ export function AttendanceWorkspace() {
   const [isInstructor, setIsInstructor] = useState(false);
   const [isStudent, setIsStudent] = useState(false);
   const [rolesLoading, setRolesLoading] = useState(false);
+  const [rolesLoaded, setRolesLoaded] = useState(false);
   const [roleCheckError, setRoleCheckError] = useState("");
 
   const [startsAt, setStartsAt] = useState("");
@@ -169,18 +186,13 @@ export function AttendanceWorkspace() {
       setAdminAddress("");
       setPendingAdminAddress("");
       setRoleCheckError("");
+      setRolesLoaded(false);
       setRolesLoading(false);
       return;
     }
     const targetAddress = address;
     setRolesLoading(true);
     setRoleCheckError("");
-    // Clear the previous wallet's permissions before checking the newly connected address.
-    setIsAdmin(false);
-    setIsInstructor(false);
-    setIsStudent(false);
-    setAdminAddress("");
-    setPendingAdminAddress("");
     try {
       // Keep each read independent: an RPC/provider failure must not turn all roles
       // into a false "unregistered" result, and multicall gateways can time out.
@@ -218,6 +230,8 @@ export function AttendanceWorkspace() {
 
       if (failures.length) {
         setRoleCheckError(`Sepolia RPC could not load: ${failures.join(", ")}. Check your network and retry. Permissions have not been changed.`);
+      } else {
+        setRolesLoaded(true);
       }
     } finally {
       if (activeAddressRef.current?.toLowerCase() === targetAddress.toLowerCase()) {
@@ -687,86 +701,226 @@ export function AttendanceWorkspace() {
     address && pendingAdminAddress.toLowerCase() === address.toLowerCase(),
   );
 
+  // Only expose tabs that match the connected wallet's actual on-chain roles.
+  const availableTabs = useMemo<Array<{ id: WorkspaceTab; label: string }>>(() => {
+    const tabs: Array<{ id: WorkspaceTab; label: string }> = [];
+    if (isStudent) tabs.push({ id: "checkin", label: "Check In" });
+    if (isInstructor) tabs.push({ id: "instructor", label: "Instructor" });
+    if (isAdmin || isPendingAdmin) tabs.push({ id: "admin", label: "Admin" });
+    return tabs;
+  }, [isStudent, isInstructor, isAdmin, isPendingAdmin]);
+
+  const activeTab: WorkspaceTab | null = useMemo(() => {
+    if (availableTabs.length === 0) return null;
+    if (selectedTab && availableTabs.some((t) => t.id === selectedTab)) {
+      return selectedTab;
+    }
+    return availableTabs[0].id;
+  }, [availableTabs, selectedTab]);
+
+  if (!configured) {
+    return (
+      <section className="workspace" aria-label="Attendance workspace">
+        <article className="dashboard-card status-screen">
+          <p className="panel-label">CONFIGURATION REQUIRED</p>
+          <h2>Contract address not configured</h2>
+          <p className="muted">
+            Set <code>NEXT_PUBLIC_CONTRACT_ADDRESS</code> to the deployed StudentAttendance contract on Sepolia to begin.
+          </p>
+        </article>
+      </section>
+    );
+  }
+
+  // 1. Guest Screen (Default when no wallet is connected)
+  if (!isConnected) {
+    return (
+      <section className="workspace" aria-label="Attendance workspace">
+        <article className="dashboard-card guest-screen">
+          <p className="panel-label">ETHEREUM SEPOLIA · WALLET-VERIFIED ATTENDANCE</p>
+          <h1>Connect your wallet to open your role view.</h1>
+          <p className="muted">
+            Your workspace adapts automatically to your on-chain role—no clutter, no extra tabs.
+          </p>
+          <div className="guest-role-grid">
+            <div className="guest-role-card">
+              <p className="panel-label">STUDENT</p>
+              <h3>Check In</h3>
+              <p className="muted">Scan your instructor&apos;s QR code and submit verified attendance from your registered wallet.</p>
+            </div>
+            <div className="guest-role-card">
+              <p className="panel-label">INSTRUCTOR</p>
+              <h3>Run Sessions</h3>
+              <p className="muted">Create time-bounded sessions, register students, sign QR codes, and export CSV reports.</p>
+            </div>
+            <div className="guest-role-card">
+              <p className="panel-label">ADMIN</p>
+              <h3>Governance</h3>
+              <p className="muted">Authorize or revoke instructors and manage two-step administrator handover.</p>
+            </div>
+          </div>
+          <p className="muted">
+            Use <strong>Connect Wallet</strong> in the top bar to get started.
+          </p>
+        </article>
+        {hasPendingCheckIn && <StudentAttendanceScanner />}
+      </section>
+    );
+  }
+
+  // 2. Wrong Network Screen
+  if (!onSepolia) {
+    return (
+      <section className="workspace" aria-label="Attendance workspace">
+        <article className="dashboard-card status-screen">
+          <p className="panel-label">WRONG NETWORK</p>
+          <h2>Switch to Ethereum Sepolia</h2>
+          <p className="muted">
+            This DApp runs on Ethereum Sepolia (Chain ID 11155111). Switch networks in your wallet to load your role.
+          </p>
+          <div className="dashboard-actions">
+            <button
+              type="button"
+              className="primary-action"
+              onClick={() => switchChain({ chainId: sepolia.id })}
+              disabled={isSwitching}
+            >
+              {isSwitching ? "Switching…" : "Switch to Sepolia"}
+            </button>
+          </div>
+        </article>
+      </section>
+    );
+  }
+
+  // 3. Loading Roles Screen
+  if (rolesLoading && !rolesLoaded) {
+    return (
+      <section className="workspace" aria-label="Attendance workspace">
+        <article className="dashboard-card status-screen">
+          <p className="panel-label">LOADING WORKSPACE</p>
+          <h2>Checking your on-chain role…</h2>
+          <p className="muted">Reading permissions for <code>{address}</code> on Sepolia.</p>
+        </article>
+      </section>
+    );
+  }
+
+  // 4. Role Check Error Screen
+  if (roleCheckError && availableTabs.length === 0) {
+    return (
+      <section className="workspace" aria-label="Attendance workspace">
+        <article className="dashboard-card status-screen">
+          <p className="panel-label">CONNECTION ISSUE</p>
+          <h2>Could not verify your on-chain role</h2>
+          <p className="error-message" role="alert">{roleCheckError}</p>
+          <div className="dashboard-actions">
+            <button type="button" className="secondary-action" onClick={() => void loadRoles()} disabled={rolesLoading}>
+              {rolesLoading ? "Checking…" : "Retry role check"}
+            </button>
+          </div>
+        </article>
+      </section>
+    );
+  }
+
+  // 5. Unregistered Wallet Screen
+  if (rolesLoaded && availableTabs.length === 0) {
+    return (
+      <section className="workspace" aria-label="Attendance workspace">
+        <article className="dashboard-card status-screen">
+          <p className="panel-label">NO ROLE ASSIGNED</p>
+          <h2>Wallet not registered yet</h2>
+          <p className="muted">
+            Connected wallet <code>{address ? shortAddress(address) : ""}</code> is not currently an Admin, Instructor, or registered Student on this contract.
+          </p>
+          <p className="muted">
+            Ask an authorized instructor to register your wallet as a student, or ask the contract administrator ({adminAddress ? shortAddress(adminAddress) : "admin"}) to authorize you as an instructor.
+          </p>
+          <div className="dashboard-actions">
+            <button
+              type="button"
+              className="secondary-action"
+              onClick={() => void loadRoles()}
+              disabled={rolesLoading}
+            >
+              {rolesLoading ? "Checking…" : "Refresh role"}
+            </button>
+          </div>
+        </article>
+      </section>
+    );
+  }
+
   return (
     <section className="workspace" aria-label="Attendance workspace">
       <div className="workspace-header">
-        <div className="tab-list" role="tablist" aria-label="Role views">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "checkin"}
-            className={activeTab === "checkin" ? "tab-button tab-active" : "tab-button"}
-            onClick={() => setActiveTab("checkin")}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 7V5a2 2 0 0 1 2-2h2" />
-              <path d="M17 3h2a2 2 0 0 1 2 2v2" />
-              <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
-              <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
-              <rect x="7" y="7" width="10" height="10" rx="1" />
-            </svg>
-            <span>Check In</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "instructor"}
-            className={activeTab === "instructor" ? "tab-button tab-active" : "tab-button"}
-            onClick={() => setActiveTab("instructor")}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="18" rx="2" />
-              <path d="M16 2v4" />
-              <path d="M8 2v4" />
-              <path d="M3 10h18" />
-            </svg>
-            <span>Instructor</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "admin"}
-            className={activeTab === "admin" ? "tab-button tab-active" : "tab-button"}
-            onClick={() => setActiveTab("admin")}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-            </svg>
-            <span>Admin</span>
-          </button>
-        </div>
-
-        {isConnected && onSepolia && configured && (
-          <div className="role-strip" aria-label="Wallet roles">
-            {isAdmin && <span className="role-chip role-active">Admin</span>}
-            {isInstructor && <span className="role-chip role-active">Instructor</span>}
-            {isStudent && <span className="role-chip role-active">Student</span>}
-            {!isAdmin && !isInstructor && !isStudent && !rolesLoading && !roleCheckError && (
-              <span className="role-chip">Unregistered wallet</span>
-            )}
-            {rolesLoading && <span className="muted">Checking roles…</span>}
-            {roleCheckError && (
-              <span className="error-message" role="alert">
-                {roleCheckError}{" "}
-                <button type="button" className="secondary-action" onClick={() => void loadRoles()} disabled={rolesLoading}>
-                  Retry role check
-                </button>
-              </span>
-            )}
+        {availableTabs.length > 1 ? (
+          <div className="tab-list" role="tablist" aria-label="Role views">
+            {availableTabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                className={activeTab === tab.id ? "tab-button tab-active" : "tab-button"}
+                onClick={() => setSelectedTabState({ address, tab: tab.id })}
+              >
+                {tab.id === "checkin" && (
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+                    <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+                    <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+                    <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+                    <rect x="7" y="7" width="10" height="10" rx="1" />
+                  </svg>
+                )}
+                {tab.id === "instructor" && (
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="18" rx="2" />
+                    <path d="M16 2v4" />
+                    <path d="M8 2v4" />
+                    <path d="M3 10h18" />
+                  </svg>
+                )}
+                {tab.id === "admin" && (
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  </svg>
+                )}
+                <span>{tab.label}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="role-screen-title">
+            <p className="panel-label">ROLE VIEW</p>
+            <h2>
+              {activeTab === "checkin"
+                ? "Student Check-In"
+                : activeTab === "instructor"
+                  ? "Instructor Studio"
+                  : "Admin Governance"}
+            </h2>
           </div>
         )}
-      </div>
 
-      {!configured && (
-        <p className="notice-message">
-          Contract address is not configured. Set NEXT_PUBLIC_CONTRACT_ADDRESS to enable on-chain actions.
-        </p>
-      )}
-      {isConnected && !onSepolia && (
-        <p className="notice-message">
-          Wrong network. Switch your wallet to Ethereum Sepolia in the header.
-        </p>
-      )}
+        <div className="role-strip" aria-label="Wallet roles">
+          {isAdmin && <span className="role-chip role-active">Admin</span>}
+          {isInstructor && <span className="role-chip role-active">Instructor</span>}
+          {isStudent && <span className="role-chip role-active">Student</span>}
+          {isPendingAdmin && !isAdmin && <span className="role-chip role-active">Pending Admin</span>}
+          {rolesLoading && <span className="muted">Refreshing…</span>}
+          {roleCheckError && (
+            <span className="error-message" role="alert">
+              {roleCheckError}{" "}
+              <button type="button" className="secondary-action" onClick={() => void loadRoles()} disabled={rolesLoading}>
+                Retry role check
+              </button>
+            </span>
+          )}
+        </div>
+      </div>
 
       {activeTab === "checkin" && (
         <div className="tab-panel" role="tabpanel">
