@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { decodeErrorResult, decodeEventLog, isAddress } from "viem";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { decodeEventLog, isAddress } from "viem";
+import { useAccount, useChainId, usePublicClient, useWriteContract, type Connector } from "wagmi";
 import { sepolia } from "wagmi/chains";
 import { studentAttendanceAbi } from "../lib/contract/abi";
 import { isStudentAttendanceConfigured, studentAttendanceAddress } from "../lib/contract/deployment";
@@ -67,20 +67,29 @@ function describeWalletError(error: unknown, depth = 0): string {
   return [...new Set(parts)].join(" | ").slice(0, 2400) || String(error);
 }
 
-async function inspectInjectedProvider(expectedAddress: string): Promise<string> {
-  if (typeof window === "undefined") return "injected provider diagnostics unavailable (server context)";
-  const provider = (window as Window & {
-    ethereum?: {
-      isMetaMask?: boolean;
-      isConnected?: () => boolean;
-      request?: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
-    };
-  }).ethereum;
-  if (!provider?.request) return "injected provider diagnostics unavailable (window.ethereum.request missing)";
-
+async function inspectWalletProvider(connector: Connector | undefined, expectedAddress: string): Promise<string> {
+  if (typeof window === "undefined") return "wallet provider diagnostics unavailable (server context)";
+  const connectorLabel = connector ? `${connector.name} (${connector.id})` : "unknown connector";
+  let provider: unknown;
+  let providerSource = "connector.getProvider";
+  try {
+    provider = await connector?.getProvider();
+  } catch (providerError) {
+    return `connector=${connectorLabel} | provider acquisition failed: ${describeWalletError(providerError)}`;
+  }
+  // WalletConnect providers are not required to be exposed as window.ethereum.
+  // Inspect the provider belonging to the active Wagmi connector first.
+  if (!provider || typeof (provider as { request?: unknown }).request !== "function") {
+    providerSource = "window.ethereum fallback";
+    provider = (window as Window & { ethereum?: unknown }).ethereum;
+  }
+  const request = (provider as { request?: (args: { method: string; params?: unknown[] }) => Promise<unknown> } | undefined)?.request;
+  if (typeof request !== "function") {
+    return `connector=${connectorLabel} | provider=${providerSource} unavailable | no EIP-1193 request method`;
+  }
   const [chainResult, accountsResult] = await Promise.allSettled([
-    provider.request({ method: "eth_chainId" }),
-    provider.request({ method: "eth_accounts" }),
+    request.call(provider, { method: "eth_chainId" }),
+    request.call(provider, { method: "eth_accounts" }),
   ]);
   const chainId = chainResult.status === "fulfilled" ? String(chainResult.value) : "unavailable: " + describeWalletError(chainResult.reason);
   const accounts = accountsResult.status === "fulfilled" && Array.isArray(accountsResult.value)
@@ -88,17 +97,22 @@ async function inspectInjectedProvider(expectedAddress: string): Promise<string>
     : [];
   const accountsError = accountsResult.status === "rejected" ? "unavailable: " + describeWalletError(accountsResult.reason) : "";
   const activeAccountMatches = accounts.some((value) => value.toLowerCase() === expectedAddress.toLowerCase());
+  const session = (provider as { session?: { topic?: string; namespaces?: Record<string, { chains?: string[]; accounts?: string[] }> } }).session;
+  const sessionChains = session?.namespaces ? Object.values(session.namespaces).flatMap((item) => item.chains ?? []) : [];
+  const sessionAccounts = session?.namespaces ? Object.values(session.namespaces).flatMap((item) => item.accounts ?? []) : [];
   return [
-    "provider=window.ethereum",
-    "isMetaMask=" + String(provider.isMetaMask ?? "unknown"),
-    "isConnected=" + String(provider.isConnected?.() ?? "unknown"),
-    "eth_chainId=" + chainId,
-    "eth_accounts=" + (accounts.length ? accounts.join(",") : accountsError || "empty"),
-    "connectedAccountMatches=" + String(activeAccountMatches),
-  ].join(" | ").slice(0, 1200);
+    `connector=${connectorLabel}`,
+    `provider=${providerSource}`,
+    `sessionTopic=${session?.topic ? "present" : "not exposed"}`,
+    `sessionChains=${sessionChains.join(",") || "not exposed"}`,
+    `sessionAccounts=${sessionAccounts.join(",") || "not exposed"}`,
+    `eth_chainId=${chainId}`,
+    `eth_accounts=${accounts.length ? accounts.join(",") : accountsError || "empty"}`,
+    `connectedAccountMatches=${activeAccountMatches}`,
+  ].join(" | ").slice(0, 1800);
 }
 export function AttendanceWorkspace() {
-  const { address, isConnected } = useAccount();
+  const { address, isConnected, connector: activeConnector } = useAccount();
   const chainId = useChainId();
   const publicClient = usePublicClient();
   const { writeContractAsync, isPending } = useWriteContract();
@@ -320,34 +334,90 @@ export function AttendanceWorkspace() {
         functionName,
         args,
       } as const;
+      // Avoid simulating student registration/revocation when the target
+      // already has the requested state. These checks are read-only and prevent
+      // expected custom-error reverts from being misreported as RPC failures.
+      if (functionName === "registerStudent" || functionName === "revokeStudent") {
+        const targetAddress = args[0] as `0x${string}`;
+        const targetIsRegistered = await publicClient.readContract({
+          address: contractAddress as `0x${string}`,
+          abi: studentAttendanceAbi,
+          functionName: "registeredStudents",
+          args: [targetAddress],
+        });
+        if (functionName === "registerStudent" && targetIsRegistered) {
+          setStatus("This wallet is already registered as a student. No transaction was sent.");
+          return;
+        }
+        if (functionName === "revokeStudent" && !targetIsRegistered) {
+          setStatus("This wallet is not registered as a student. No transaction was sent.");
+          return;
+        }
+      }
+      // Avoid simulating addAdmin when the target already has the role.
+      // This is a read-only guard: it prevents an expected AlreadyAuthorized()
+      // revert from being presented as an RPC failure or opening the wallet.
+      if (functionName === "addAdmin") {
+        const targetAddress = args[0] as `0x${string}`;
+        const targetIsAdmin = await publicClient.readContract({
+          address: contractAddress as `0x${string}`,
+          abi: studentAttendanceAbi,
+          functionName: "admins",
+          args: [targetAddress],
+        });
+        if (targetIsAdmin) {
+          setStatus("This wallet is already an administrator. No transaction was sent.");
+          return;
+        }
+      }
       try {
         await publicClient.estimateContractGas(transactionRequest as never);
       } catch (preflightError) {
         const detail = describeWalletError(preflightError) || String(preflightError);
-        // Prefer the selector explicitly labelled by viem or revert data.
-        // A generic first-hex match can accidentally capture the contract address.
-        const revertData =
-          detail.match(/signature:\s*(0x[a-fA-F0-9]{8,})/i)?.[1] ??
-          detail.match(/(?:revert data|data)\s*[:=]\s*(0x[a-fA-F0-9]{8,})/i)?.[1];
-        let decodedErrorName = "";
-        if (revertData) {
-          try {
-            decodedErrorName = decodeErrorResult({
-              abi: studentAttendanceAbi,
-              data: revertData as `0x${string}`,
-            }).errorName;
-          } catch {
-            // Preserve the original RPC detail if the provider omits complete revert data.
+        if (functionName === "addAdmin" && /AlreadyAuthorized/i.test(detail)) {
+          const targetAddress = args[0] as `0x${string}`;
+          const targetIsAdmin = await publicClient.readContract({
+            address: contractAddress as `0x${string}`,
+            abi: studentAttendanceAbi,
+            functionName: "admins",
+            args: [targetAddress],
+          });
+          if (targetIsAdmin) {
+            setStatus("This wallet is already an administrator. No transaction was sent.");
+            return;
           }
-        }
-        if (decodedErrorName === "NotAuthorized" && functionName === "revokeInstructor") {
-          throw new Error("The contract reports that this wallet is not currently authorized as an instructor. No transaction was sent. Refresh the instructor status before taking further action.");
-        }
-        if (decodedErrorName === "Unauthorized") {
-          throw new Error("The connected wallet is not authorized to perform this administrator action. No transaction was sent.");
+          throw new Error("The contract returned AlreadyAuthorized(), but the target administrator read is false. No transaction was sent. Verify the deployed contract and role state before retrying.");
         }
         if (/0x6027d27e/i.test(detail)) {
           throw new Error("This instructor is already authorized on Sepolia. No transaction was sent.");
+        }
+        if (functionName === "revokeInstructor" && /0xea8e4eb5/i.test(detail)) {
+          // NotAuthorized() is the contract's guard for an instructor who is
+          // already inactive. Re-read both roles to distinguish that state
+          // from an unexpected deployment/authorization mismatch.
+          const [stillInstructor, callerIsAdmin] = await Promise.all([
+            publicClient.readContract({
+              address: contractAddress as `0x${string}`,
+              abi: studentAttendanceAbi,
+              functionName: "instructors",
+              args: [args[0] as `0x${string}`],
+            }),
+            publicClient.readContract({
+              address: contractAddress as `0x${string}`,
+              abi: studentAttendanceAbi,
+              functionName: "admins",
+              args: [submittingAddress],
+            }),
+          ]);
+          setInstructorAuthorization(stillInstructor);
+          if (!stillInstructor) {
+            setStatus("Instructor access is already revoked. No transaction was sent.");
+            return;
+          }
+          if (!callerIsAdmin) {
+            throw new Error("The connected wallet is not an administrator on the deployed Sepolia contract. No transaction was sent.");
+          }
+          throw new Error("Sepolia returned NotAuthorized() even though the instructor and administrator role reads are both active. No transaction was sent. Verify the deployed contract address and bytecode before retrying.");
         }
         throw new Error(
           `Sepolia RPC preflight failed before MetaMask was opened. The transaction was not sent. RPC/simulation detail: ${detail}`,
@@ -368,7 +438,7 @@ export function AttendanceWorkspace() {
         } as never);
       } catch (walletError) {
         const detail = describeWalletError(walletError);
-        const providerContext = await inspectInjectedProvider(submittingAddress);
+        const providerContext = await inspectWalletProvider(activeConnector, submittingAddress);
         throw new Error(
           `Wallet submission failed after Sepolia gas estimation succeeded. The wallet/provider rejected the request. Inspect the provider code, nested cause, and read-only provider state below. Wallet detail: ${detail}. Provider context: ${providerContext}`,
         );

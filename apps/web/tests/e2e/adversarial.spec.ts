@@ -12,6 +12,7 @@ const VALID_SIG = `0x${"11".repeat(64)}1b`;
 
 const abi = parseAbi([
   "function admin() view returns (address)",
+  "function admins(address) view returns (bool)",
   "function pendingAdmin() view returns (address)",
   "function nextSessionId() view returns (uint256)",
   "function instructors(address) view returns (bool)",
@@ -22,6 +23,7 @@ const abi = parseAbi([
 
 const selectors = {
   admin: toFunctionSelector("admin()"),
+  admins: toFunctionSelector("admins(address)"),
   pendingAdmin: toFunctionSelector("pendingAdmin()"),
   nextSessionId: toFunctionSelector("nextSessionId()"),
   instructors: toFunctionSelector("instructors(address)"),
@@ -39,6 +41,9 @@ function resolveContractCall(data: `0x${string}`, now: bigint): `0x${string}` {
   const sel = data.slice(0, 10).toLowerCase();
   if (sel === selectors.admin) {
     return encodeFunctionResult({ abi, functionName: "admin", result: ADMIN_ADDRESS });
+  }
+  if (sel === selectors.admins) {
+    return encodeFunctionResult({ abi, functionName: "admins", result: true });
   }
   if (sel === selectors.pendingAdmin) {
     return encodeFunctionResult({
@@ -415,6 +420,23 @@ test.describe("Adversarial frontend & integration checks", () => {
   });
 });
 
+test("addAdmin reports an existing administrator without opening the wallet", async ({ page }) => {
+  await setupMockWalletAndRpc(page);
+  await connectMockWallet(page);
+
+  await page.evaluate((admin) => {
+    (window as unknown as { __mockWallet: { switchAccount: (a: string) => void } }).__mockWallet.switchAccount(admin);
+  }, ADMIN_ADDRESS);
+  await expect(page.getByText("Admin", { exact: true }).first()).toBeVisible();
+
+  await page.getByRole("tab", { name: "Admin" }).click();
+  await page.getByLabel("New administrator wallet").fill(OTHER_WALLET);
+  await page.getByRole("button", { name: "Add administrator" }).click();
+
+  await expect(page.getByText("This wallet is already an administrator. No transaction was sent.")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __txSendCount: number }).__txSendCount)).toBe(0);
+});
+
 test("frontend contract ABI decodes the deployed NotAuthorized custom error", () => {
   const revertData = encodeErrorResult({
     abi: studentAttendanceAbi,
@@ -423,4 +445,3 @@ test("frontend contract ABI decodes the deployed NotAuthorized custom error", ()
   expect(revertData.slice(0, 10)).toBe("0xea8e4eb5");
   expect(decodeErrorResult({ abi: studentAttendanceAbi, data: revertData }).errorName).toBe("NotAuthorized");
 });
-
