@@ -265,3 +265,28 @@ export function loadOfflineAttendance(
 ): OfflineCache<AttendanceReportRow[]> | null {
   return readOfflineCache<AttendanceReportRow[]>(`attendance:${sessionId}`);
 }
+
+
+export function downloadOfflineSessionCsv(sessionId: string): boolean {
+  const cached = loadOfflineAttendance(sessionId);
+  if (!cached || typeof document === "undefined") return false;
+  const columns = ["sessionId", "studentAddress", "recordedAt", "txHash"];
+  const escapeCsv = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
+  const rows = cached.value.map((row) => [
+    sessionId,
+    row.studentAddress,
+    row.recordedAt,
+    row.txHash,
+  ]);
+  const csv = [columns, ...rows].map((row) => row.map(escapeCsv).join(",")).join("\\r\\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `session-${sessionId}-attendance-offline.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  return true;
+}
