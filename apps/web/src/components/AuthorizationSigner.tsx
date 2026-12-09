@@ -5,6 +5,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { useAccount, useChainId, usePublicClient, useSignTypedData } from "wagmi";
 import { studentAttendanceAbi } from "../lib/contract/abi";
 import { isStudentAttendanceConfigured, studentAttendanceAddress } from "../lib/contract/deployment";
+import { formatUserError } from "../lib/contract/transactions";
 import { sepolia } from "wagmi/chains";
 
 const attendanceTypes = {
@@ -143,9 +144,7 @@ export function AuthorizationSigner({
       setSignature("");
       setQrPayload("");
       setLocalError(
-        signingError instanceof Error
-          ? signingError.message
-          : "Signing failed. Check the wallet and try again.",
+        formatUserError(signingError, "Signing failed. Check your wallet and try again."),
       );
     }
   }
@@ -234,9 +233,9 @@ export function AuthorizationSigner({
         {isPending ? "Waiting for wallet…" : "Sign and generate QR"}
       </button>
 
-      {(localError || error?.message) && (
+      {(localError || error) && (
         <p className="error-message" role="alert">
-          {localError || error?.message}
+          {localError || formatUserError(error, "Signing failed. Check your wallet and try again.")}
         </p>
       )}
 

@@ -9,6 +9,7 @@ import { isStudentAttendanceConfigured, studentAttendanceAddress } from "../lib/
 import {
   assertSuccessfulReceipt,
   clearPendingTransaction,
+  formatUserError,
   loadPendingTransaction,
   savePendingTransaction,
 } from "../lib/contract/transactions";
@@ -245,7 +246,7 @@ export function StudentAttendanceScanner() {
       setRawQr("");
     } catch (submissionError) {
       setStatus("");
-      setError(submissionError instanceof Error ? submissionError.message : "Attendance submission failed.");
+      setError(formatUserError(submissionError, "Attendance submission failed."));
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);

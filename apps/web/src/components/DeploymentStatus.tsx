@@ -5,6 +5,7 @@ import { usePublicClient } from "wagmi";
 import { sepolia } from "wagmi/chains";
 import { studentAttendanceAbi } from "../lib/contract/abi";
 import { studentAttendanceAddress } from "../lib/contract/deployment";
+import { formatUserError } from "../lib/contract/transactions";
 
 type CheckState = "not-configured" | "checking" | "passed" | "failed";
 
@@ -108,10 +109,7 @@ export function DeploymentStatus() {
     } catch (error) {
       setCheck({
         state: "failed",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Could not verify Sepolia contract.",
+        message: formatUserError(error, "Could not verify Sepolia contract."),
       });
     }
   }, [publicClient]);
