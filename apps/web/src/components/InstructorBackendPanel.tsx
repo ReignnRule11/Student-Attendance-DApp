@@ -8,6 +8,7 @@ import {
   clearApiSession,
   cacheOfflineAttendance,
   cacheOfflineSessions,
+  downloadOfflineSessionCsv,
   downloadSessionCsv,
   fetchBackendHealth,
   fetchIndexedSessions,
@@ -236,7 +237,13 @@ export function InstructorBackendPanel({
     try {
       await downloadSessionCsv(authSession.token, sessionId);
     } catch (err) {
-      handleApiFailure(err, "CSV export failed.");
+      if (downloadOfflineSessionCsv(sessionId)) {
+        const cached = loadOfflineAttendance(sessionId);
+        setStatus(`API unavailable. Exported cached on-chain attendance from ${cached ? new Date(cached.cachedAt).toLocaleString() : "device cache"}; names and matric numbers are not included.`);
+        setError("");
+      } else {
+        handleApiFailure(err, "CSV export failed.");
+      }
     }
   }
 
