@@ -647,6 +647,38 @@ code {
   background: var(--accent-bg);
 }
 
+.role-screen-title {
+  display: grid;
+  gap: 4px;
+}
+
+.guest-screen,
+.status-screen {
+  padding: 32px;
+}
+
+.guest-screen h1 {
+  margin: 0;
+  font-size: clamp(26px, 4vw, 34px);
+  line-height: 1.15;
+}
+
+.guest-role-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 6px 0;
+}
+
+.guest-role-card {
+  display: grid;
+  gap: 8px;
+  padding: 18px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 14px;
+  background: rgba(6, 9, 19, 0.65);
+}
+
 .tab-panel {
   display: grid;
   gap: 16px;
@@ -1040,6 +1072,7 @@ textarea:focus-visible {
 
   .scanner-panel,
   .dashboard-grid,
+  .guest-role-grid,
   .field-row,
   .qr-result {
     grid-template-columns: minmax(0, 1fr);
