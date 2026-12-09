@@ -9,6 +9,7 @@ import { isStudentAttendanceConfigured, studentAttendanceAddress } from "../lib/
 import {
   assertSuccessfulReceipt,
   clearPendingTransaction,
+  formatUserError,
   loadPendingTransaction,
   savePendingTransaction,
 } from "../lib/contract/transactions";
@@ -107,7 +108,7 @@ export function AttendanceWorkspace() {
       setIsStudent(student);
     } catch (readError) {
       if (activeAddressRef.current?.toLowerCase() !== targetAddress.toLowerCase()) return;
-      setError(readError instanceof Error ? readError.message : "Could not load on-chain roles.");
+      setError(formatUserError(readError, "Could not load on-chain roles."));
     } finally {
       if (activeAddressRef.current?.toLowerCase() === targetAddress.toLowerCase()) {
         setRolesLoading(false);
@@ -182,7 +183,7 @@ export function AttendanceWorkspace() {
       });
       setStatus(`Session #${rawId} loaded.`);
     } catch (readError) {
-      setError(readError instanceof Error ? readError.message : "Could not load this session.");
+      setError(formatUserError(readError, "Could not load this session."));
     }
   };
 
@@ -237,7 +238,7 @@ export function AttendanceWorkspace() {
       if (sessionIdInput.trim()) await loadSession(sessionIdInput.trim());
     } catch (txError) {
       setStatus("");
-      setError(txError instanceof Error ? txError.message : "Transaction failed.");
+      setError(formatUserError(txError, "Transaction failed."));
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
@@ -307,7 +308,7 @@ export function AttendanceWorkspace() {
       setEndsAt("");
     } catch (txError) {
       setStatus("");
-      setError(txError instanceof Error ? txError.message : "Session creation failed.");
+      setError(formatUserError(txError, "Session creation failed."));
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
@@ -331,7 +332,7 @@ export function AttendanceWorkspace() {
       setLookupAttended(attended);
       setStatus(attended === null ? "Registration status loaded." : "Registration and attendance status loaded.");
     } catch (readError) {
-      setError(readError instanceof Error ? readError.message : "Could not check this student.");
+      setError(formatUserError(readError, "Could not check this student."));
     }
   };
 
@@ -351,7 +352,7 @@ export function AttendanceWorkspace() {
       setOwnAttendance(attended);
       setStatus(`Attendance status for session #${studentSessionId} loaded.`);
     } catch (readError) {
-      setError(readError instanceof Error ? readError.message : "Could not load your attendance status.");
+      setError(formatUserError(readError, "Could not load your attendance status."));
     }
   };
 
