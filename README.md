@@ -33,13 +33,13 @@ A wallet-based attendance system built on **Ethereum Sepolia**. Instructors crea
 
 The application uses wallet identity and smart-contract rules to record attendance without placing student names, email addresses, or matriculation numbers on-chain.
 
-The contract is the source of truth for instructor permissions, student registration, session state, QR authorization, and attendance records. The web application provides the user interface for those contract interactions.
+The contract is the source of truth for administrator and instructor permissions, student registration, session state, QR authorization, and attendance records. The web application provides the user interface for those contract interactions.
 
 ### Intended roles
 
 | Role | Main responsibilities |
 |---|---|
-| Administrator | Authorize and revoke instructors; propose and accept administrator handover |
+| Administrator | Add/remove other administrators; authorize and revoke instructors; register or revoke student wallets; manage sessions and QR controls |
 | Instructor | Create sessions, register or revoke student wallets, manage owned sessions, issue QR authorizations |
 | Student | Connect a wallet, scan or enter an authorization, submit attendance, check personal attendance status |
 
@@ -47,9 +47,9 @@ Role-specific controls are shown based on contract state. All state-changing ope
 
 ## Core capabilities
 
-- **Wallet connection:** connect an injected EVM wallet and enforce the Sepolia network.
+- **Wallet connection:** connect an injected EVM wallet or, when configured, use WalletConnect for a separate mobile wallet session; the app enforces the Sepolia network.
 - **Instructor authorization:** administrator-controlled instructor access.
-- **Student registration:** instructors register or revoke student wallet addresses.
+- **Student management:** administrators and instructors can register or revoke student wallet eligibility; historical attendance remains intact after revocation.
 - **Session management:** create time-bounded sessions, pause or resume sessions, and rotate QR nonces.
 - **EIP-712 authorization:** instructors sign typed attendance messages bound to the chain, contract, session, nonce, and expiry.
 - **QR attendance:** generate QR codes for students to scan; manual payload entry is available as a camera alternative.
@@ -122,10 +122,11 @@ The contract also checks that the signing instructor remains authorized, the stu
 
 ### Governance and revocation
 
-- The current administrator nominates a successor using `proposeAdmin`.
-- Only the nominated wallet can complete the transfer using `acceptAdmin`.
-- The accepted administrator is granted instructor access.
-- The previous administrator retains instructor access until separately revoked.
+- Any administrator can add another administrator using `addAdmin`; existing administrators remain authorized.
+- Any administrator can remove another administrator using `removeAdmin`, but the final remaining administrator cannot be removed.
+- Administrator membership is independent of instructor authorization. An administrator can have instructor access revoked and remain an administrator.
+- Administrators can manage instructor permissions and sessions; only authorized instructors can create sessions, register students, and issue attendance QR signatures.
+- The legacy two-step `proposeAdmin` / `acceptAdmin` handover remains available for changing the primary administrator reference. It does not remove the other administrators.
 - Revoking an instructor prevents new attendance submissions for that instructor's sessions and prevents the revoked instructor from managing those sessions.
 - Previously recorded attendance is not erased or rewritten.
 
@@ -254,13 +255,18 @@ The frontend uses public configuration values such as:
 | `NEXT_PUBLIC_CHAIN_ID` | Expected network; Sepolia is `11155111` |
 | `NEXT_PUBLIC_CONTRACT_ADDRESS` | Deployed attendance contract address |
 | `NEXT_PUBLIC_SEPOLIA_RPC_URL` | Optional browser-accessible Sepolia RPC endpoint |
-| `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | Optional WalletConnect project configuration placeholder |
+| `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | Optional Reown (WalletConnect) project ID; when set, WalletConnect appears as a separate connection option |
+| `NEXT_PUBLIC_API_URL` | Base URL of the Hono backend used for instructor roster, indexed reports, CSV export, sync, and API health |
+
+To enable WalletConnect, create a project in the [Reown Dashboard](https://cloud.reown.com/), configure the allowed application origin(s), then set `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` in the web deployment environment (for Vercel, Project Settings → Environment Variables) and redeploy. The project ID is a public application identifier, not a wallet secret; restrict its allowed origins in the Reown dashboard. If it is unset, the app continues to offer detected injected wallets and displays a setup notice instead of a WalletConnect option.
 
 The deployment script uses server-side/deployment environment values documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 Do not commit `.env.local`, private keys, seed phrases, RPC credentials, or other secrets. Never paste a private key or seed phrase into chat or a frontend environment variable.
 
 **Deployed Sepolia configuration:** `NEXT_PUBLIC_CONTRACT_ADDRESS=0x66d5E20AFEA78C97BefC47FaCd462D93b888C703`. This value is included in `.env.example` and is public configuration, not a secret. For a hosted deployment, add the same variable to the hosting provider's environment settings and trigger a fresh build. The optional `NEXT_PUBLIC_SEPOLIA_RPC_URL` must be a browser-safe, rate-limited Sepolia endpoint; never use a deployer key or server-only credential in a `NEXT_PUBLIC_*` variable.
+
+The instructor workspace also connects to the Hono API when `NEXT_PUBLIC_API_URL` is set. Configure the matching backend `CORS_ORIGIN` to the exact deployed frontend origin (for example, `https://student-attendance-dapp-vert.vercel.app`) and configure a stable `AUTH_SECRET` plus Railway persistent storage before deploying the API. The instructor panel checks `GET /health`, signs a one-time backend challenge with the connected wallet, and then loads the off-chain roster and indexed attendance reports. Backend authentication is separate from wallet connection and does not replace on-chain role checks. The health indicator confirms API reachability only; it does not prove database durability or successful attendance transactions.
 
 The homepage performs runtime checks for deployed bytecode and reads `admin()` and `nextSessionId()`. These checks confirm the configured address responds like the expected contract; they do not establish Etherscan source verification or an independent audit.
 

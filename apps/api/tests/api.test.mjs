@@ -30,6 +30,7 @@ function setupTestApi(options = {}) {
     enableIndexer: false,
     indexerIntervalMs: 30_000,
     startBlock: 0n,
+    runtime: options.runtime,
   };
 
   const app = createApiApp({
@@ -78,6 +79,31 @@ describe("Student Attendance API", () => {
     const data = await res.json();
     assert.equal(data.status, "ok");
     assert.equal(data.chainId, 11155111);
+    assert.equal(data.runtime.platform, "unknown");
+    assert.equal(data.runtime.revision, null);
+    assert.equal(data.runtime.persistentStoragePathValidated, null);
+    assert.equal(data.runtime.stableAuthSecretConfigured, null);
+  });
+
+  it("reports non-secret Railway runtime metadata without exposing paths or credentials", async () => {
+    const { app } = setupTestApi({
+      runtime: {
+        platform: "railway",
+        revision: "b98aca4d81c8b9d7813896a300371dccd69e796e",
+        branch: "main",
+        persistentStoragePathValidated: true,
+        stableAuthSecretConfigured: true,
+      },
+    });
+    const res = await app.request("/health");
+    const body = await res.text();
+    const data = JSON.parse(body);
+    assert.equal(data.runtime.platform, "railway");
+    assert.equal(data.runtime.revision, "b98aca4d81c8b9d7813896a300371dccd69e796e");
+    assert.equal(data.runtime.branch, "main");
+    assert.equal(data.runtime.persistentStoragePathValidated, true);
+    assert.equal(data.runtime.stableAuthSecretConfigured, true);
+    assert.doesNotMatch(body, /AUTH_SECRET|attendance\.db|\/data/);
   });
 
   it("enforces wallet-signed auth, rejects replay, and rejects unauthorized wallets", async () => {
@@ -246,5 +272,60 @@ describe("Student Attendance API", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+
+describe("Railway persistent storage guard", () => {
+  it("allows local and test environments without Railway deployment metadata", async () => {
+    const { assertRailwayPersistentStorage } = await import("../src/config.ts");
+    assertRailwayPersistentStorage("/tmp/attendance.db", {});
+  });
+
+  it("rejects Railway deployments without an attached volume", async () => {
+    const { assertRailwayPersistentStorage } = await import("../src/config.ts");
+    assert.throws(
+      () => assertRailwayPersistentStorage("/data/attendance.db", {
+        RAILWAY_DEPLOYMENT_ID: "deployment-test",
+      }),
+      /no valid RAILWAY_VOLUME_MOUNT_PATH/,
+    );
+  });
+
+  it("rejects a database path outside the attached volume", async () => {
+    const { assertRailwayPersistentStorage } = await import("../src/config.ts");
+    assert.throws(
+      () => assertRailwayPersistentStorage("/app/data/attendance.db", {
+        RAILWAY_DEPLOYMENT_ID: "deployment-test",
+        RAILWAY_VOLUME_MOUNT_PATH: "/data",
+      }),
+      /DATABASE_PATH must be inside the attached Railway volume/,
+    );
+  });
+
+  it("accepts the configured database path inside the attached volume", async () => {
+    const { assertRailwayPersistentStorage } = await import("../src/config.ts");
+    assert.doesNotThrow(() =>
+      assertRailwayPersistentStorage("/data/attendance.db", {
+        RAILWAY_DEPLOYMENT_ID: "deployment-test",
+        RAILWAY_VOLUME_MOUNT_PATH: "/data",
+      }),
+    );
+  });
+});
+
+describe("Railway authentication secret guard", () => {
+  it("rejects Railway deployments without a stable AUTH_SECRET", async () => {
+    const { assertRailwayAuthSecret } = await import("../src/config.ts");
+    assert.throws(() => assertRailwayAuthSecret(undefined, { RAILWAY_DEPLOYMENT_ID: "deployment-test" }), /AUTH_SECRET is required on Railway/);
+    assert.throws(() => assertRailwayAuthSecret("   ", { RAILWAY_DEPLOYMENT_ID: "deployment-test" }), /AUTH_SECRET is required on Railway/);
+  });
+  it("accepts a configured stable secret on Railway", async () => {
+    const { assertRailwayAuthSecret } = await import("../src/config.ts");
+    assert.doesNotThrow(() => assertRailwayAuthSecret("stable-test-secret", { RAILWAY_DEPLOYMENT_ID: "deployment-test" }));
+  });
+  it("does not require AUTH_SECRET for local and test environments", async () => {
+    const { assertRailwayAuthSecret } = await import("../src/config.ts");
+    assert.doesNotThrow(() => assertRailwayAuthSecret(undefined, {}));
   });
 });

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { decodeEventLog, isAddress } from "viem";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient, useWriteContract, type Connector } from "wagmi";
 import { sepolia } from "wagmi/chains";
 import { studentAttendanceAbi } from "../lib/contract/abi";
 import { isStudentAttendanceConfigured, studentAttendanceAddress } from "../lib/contract/deployment";
@@ -38,8 +38,82 @@ function shortAddress(value: string) {
   return `${value.slice(0, 6)}…${value.slice(-4)}`;
 }
 
+function describeWalletError(error: unknown, depth = 0): string {
+  if (depth > 3) return "";
+  if (!error || typeof error !== "object") return String(error);
+
+  const value = error as {
+    message?: unknown;
+    code?: unknown;
+    shortMessage?: unknown;
+    details?: unknown;
+    data?: unknown;
+    cause?: unknown;
+  };
+  const parts: string[] = [];
+  if (value.code !== undefined) parts.push(`code=${String(value.code)}`);
+  if (typeof value.shortMessage === "string") parts.push(value.shortMessage);
+  if (typeof value.details === "string") parts.push(value.details);
+  if (typeof value.message === "string") parts.push(value.message);
+  if (value.data !== undefined) {
+    let dataText: string;
+    try { dataText = typeof value.data === "string" ? value.data : JSON.stringify(value.data); }
+    catch { dataText = String(value.data); }
+    if (dataText) parts.push(`data=${dataText.slice(0, 800)}`);
+  }
+  if (value.cause && value.cause !== error) {
+    const causeText = describeWalletError(value.cause, depth + 1);
+    if (causeText) parts.push(`cause: ${causeText}`);
+  }
+  return [...new Set(parts)].join(" | ").slice(0, 2400) || String(error);
+}
+
+async function inspectWalletProvider(connector: Connector | undefined, expectedAddress: string): Promise<string> {
+  if (typeof window === "undefined") return "wallet provider diagnostics unavailable (server context)";
+  const connectorLabel = connector ? `${connector.name} (${connector.id})` : "unknown connector";
+  let provider: unknown;
+  let providerSource = "connector.getProvider";
+  try {
+    provider = await connector?.getProvider();
+  } catch (providerError) {
+    return `connector=${connectorLabel} | provider acquisition failed: ${describeWalletError(providerError)}`;
+  }
+  // WalletConnect providers are not required to be exposed as window.ethereum.
+  // Inspect the provider belonging to the active Wagmi connector first.
+  if (!provider || typeof (provider as { request?: unknown }).request !== "function") {
+    providerSource = "window.ethereum fallback";
+    provider = (window as Window & { ethereum?: unknown }).ethereum;
+  }
+  const request = (provider as { request?: (args: { method: string; params?: unknown[] }) => Promise<unknown> } | undefined)?.request;
+  if (typeof request !== "function") {
+    return `connector=${connectorLabel} | provider=${providerSource} unavailable | no EIP-1193 request method`;
+  }
+  const [chainResult, accountsResult] = await Promise.allSettled([
+    request.call(provider, { method: "eth_chainId" }),
+    request.call(provider, { method: "eth_accounts" }),
+  ]);
+  const chainId = chainResult.status === "fulfilled" ? String(chainResult.value) : "unavailable: " + describeWalletError(chainResult.reason);
+  const accounts = accountsResult.status === "fulfilled" && Array.isArray(accountsResult.value)
+    ? accountsResult.value.filter((value): value is string => typeof value === "string")
+    : [];
+  const accountsError = accountsResult.status === "rejected" ? "unavailable: " + describeWalletError(accountsResult.reason) : "";
+  const activeAccountMatches = accounts.some((value) => value.toLowerCase() === expectedAddress.toLowerCase());
+  const session = (provider as { session?: { topic?: string; namespaces?: Record<string, { chains?: string[]; accounts?: string[] }> } }).session;
+  const sessionChains = session?.namespaces ? Object.values(session.namespaces).flatMap((item) => item.chains ?? []) : [];
+  const sessionAccounts = session?.namespaces ? Object.values(session.namespaces).flatMap((item) => item.accounts ?? []) : [];
+  return [
+    `connector=${connectorLabel}`,
+    `provider=${providerSource}`,
+    `sessionTopic=${session?.topic ? "present" : "not exposed"}`,
+    `sessionChains=${sessionChains.join(",") || "not exposed"}`,
+    `sessionAccounts=${sessionAccounts.join(",") || "not exposed"}`,
+    `eth_chainId=${chainId}`,
+    `eth_accounts=${accounts.length ? accounts.join(",") : accountsError || "empty"}`,
+    `connectedAccountMatches=${activeAccountMatches}`,
+  ].join(" | ").slice(0, 1800);
+}
 export function AttendanceWorkspace() {
-  const { address, isConnected } = useAccount();
+  const { address, isConnected, connector: activeConnector } = useAccount();
   const chainId = useChainId();
   const publicClient = usePublicClient();
   const { writeContractAsync, isPending } = useWriteContract();
@@ -65,11 +139,14 @@ export function AttendanceWorkspace() {
   const [isInstructor, setIsInstructor] = useState(false);
   const [isStudent, setIsStudent] = useState(false);
   const [rolesLoading, setRolesLoading] = useState(false);
+  const [roleCheckError, setRoleCheckError] = useState("");
 
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
   const [studentAddress, setStudentAddress] = useState("");
   const [instructorAddress, setInstructorAddress] = useState("");
+  const [instructorAuthorization, setInstructorAuthorization] = useState<boolean | null>(null);
+  const [instructorCheckLoading, setInstructorCheckLoading] = useState(false);
   const [sessionIdInput, setSessionIdInput] = useState("");
   const [session, setSession] = useState<SessionView | null>(null);
 
@@ -89,26 +166,59 @@ export function AttendanceWorkspace() {
       setIsAdmin(false);
       setIsInstructor(false);
       setIsStudent(false);
+      setAdminAddress("");
+      setPendingAdminAddress("");
+      setRoleCheckError("");
+      setRolesLoading(false);
       return;
     }
     const targetAddress = address;
     setRolesLoading(true);
+    setRoleCheckError("");
+    // Clear the previous wallet's permissions before checking the newly connected address.
+    setIsAdmin(false);
+    setIsInstructor(false);
+    setIsStudent(false);
+    setAdminAddress("");
+    setPendingAdminAddress("");
     try {
-      const [admin, pendingAdmin, instructor, student] = await Promise.all([
+      // Keep each read independent: an RPC/provider failure must not turn all roles
+      // into a false "unregistered" result, and multicall gateways can time out.
+      const results = await Promise.allSettled([
         publicClient.readContract({ address: contractAddress as `0x${string}`, abi: studentAttendanceAbi, functionName: "admin" }),
+        publicClient.readContract({ address: contractAddress as `0x${string}`, abi: studentAttendanceAbi, functionName: "admins", args: [targetAddress] }),
         publicClient.readContract({ address: contractAddress as `0x${string}`, abi: studentAttendanceAbi, functionName: "pendingAdmin" }),
         publicClient.readContract({ address: contractAddress as `0x${string}`, abi: studentAttendanceAbi, functionName: "instructors", args: [targetAddress] }),
         publicClient.readContract({ address: contractAddress as `0x${string}`, abi: studentAttendanceAbi, functionName: "registeredStudents", args: [targetAddress] }),
       ]);
       if (activeAddressRef.current?.toLowerCase() !== targetAddress.toLowerCase()) return;
-      setAdminAddress(admin);
-      setPendingAdminAddress(pendingAdmin);
-      setIsAdmin(admin.toLowerCase() === targetAddress.toLowerCase());
-      setIsInstructor(instructor);
-      setIsStudent(student);
-    } catch (readError) {
-      if (activeAddressRef.current?.toLowerCase() !== targetAddress.toLowerCase()) return;
-      setError(formatUserError(readError, "Could not load on-chain roles."));
+
+      const failures: string[] = [];
+      const [admin, adminRole, pendingAdmin, instructor, student] = results;
+
+      if (admin.status === "fulfilled") {
+        setAdminAddress(admin.value);
+      } else failures.push("administrator reference");
+
+      if (adminRole.status === "fulfilled") {
+        setIsAdmin(adminRole.value);
+      } else failures.push("administrator role");
+
+      if (pendingAdmin.status === "fulfilled") {
+        setPendingAdminAddress(pendingAdmin.value);
+      } else failures.push("pending administrator");
+
+      if (instructor.status === "fulfilled") {
+        setIsInstructor(instructor.value);
+      } else failures.push("instructor");
+
+      if (student.status === "fulfilled") {
+        setIsStudent(student.value);
+      } else failures.push("student");
+
+      if (failures.length) {
+        setRoleCheckError(`Sepolia RPC could not load: ${failures.join(", ")}. Check your network and retry. Permissions have not been changed.`);
+      }
     } finally {
       if (activeAddressRef.current?.toLowerCase() === targetAddress.toLowerCase()) {
         setRolesLoading(false);
@@ -196,14 +306,16 @@ export function AttendanceWorkspace() {
       | "setSessionActive"
       | "rotateQrNonce"
       | "proposeAdmin"
-      | "acceptAdmin",
+      | "acceptAdmin"
+      | "addAdmin"
+      | "removeAdmin",
     args: readonly unknown[],
     successMessage: string,
-  ) => {
-    if (isSubmittingRef.current) return;
+  ): Promise<boolean> => {
+    if (isSubmittingRef.current) return false;
     if (!address || !contractAddress || !configured || !publicClient || !onSepolia) {
       setError("Connect a wallet on Sepolia first.");
-      return;
+      return false;
     }
     const submittingAddress = address;
     isSubmittingRef.current = true;
@@ -212,12 +324,126 @@ export function AttendanceWorkspace() {
     setStatus("");
     setLastTransaction("");
     try {
-      const hash = await writeContractAsync({
+      // Estimate against the DApp's Sepolia public RPC before invoking the wallet.
+      // Passing the estimate to the wallet avoids relying on the injected provider's
+      // own eth_estimateGas implementation and surfaces contract reverts clearly.
+      setStatus("Checking transaction on Sepolia before opening your wallet…");
+      const transactionRequest = {
+        account: submittingAddress,
         address: contractAddress as `0x${string}`,
         abi: studentAttendanceAbi,
         functionName,
         args,
-      } as never);
+      } as const;
+      // Avoid simulating student registration/revocation when the target
+      // already has the requested state. These checks are read-only and prevent
+      // expected custom-error reverts from being misreported as RPC failures.
+      if (functionName === "registerStudent" || functionName === "revokeStudent") {
+        const targetAddress = args[0] as `0x${string}`;
+        const targetIsRegistered = await publicClient.readContract({
+          address: contractAddress as `0x${string}`,
+          abi: studentAttendanceAbi,
+          functionName: "registeredStudents",
+          args: [targetAddress],
+        });
+        if (functionName === "registerStudent" && targetIsRegistered) {
+          setStatus("This wallet is already registered as a student. No transaction was sent.");
+          return false;
+        }
+        if (functionName === "revokeStudent" && !targetIsRegistered) {
+          setStatus("This wallet is not registered as a student. No transaction was sent.");
+          return false;
+        }
+      }
+      // Avoid simulating addAdmin when the target already has the role.
+      // This is a read-only guard: it prevents an expected AlreadyAuthorized()
+      // revert from being presented as an RPC failure or opening the wallet.
+      if (functionName === "addAdmin") {
+        const targetAddress = args[0] as `0x${string}`;
+        const targetIsAdmin = await publicClient.readContract({
+          address: contractAddress as `0x${string}`,
+          abi: studentAttendanceAbi,
+          functionName: "admins",
+          args: [targetAddress],
+        });
+        if (targetIsAdmin) {
+          setStatus("This wallet is already an administrator. No transaction was sent.");
+          return false;
+        }
+      }
+      try {
+        await publicClient.estimateContractGas(transactionRequest as never);
+      } catch (preflightError) {
+        const detail = describeWalletError(preflightError) || String(preflightError);
+        if (functionName === "addAdmin" && /AlreadyAuthorized/i.test(detail)) {
+          const targetAddress = args[0] as `0x${string}`;
+          const targetIsAdmin = await publicClient.readContract({
+            address: contractAddress as `0x${string}`,
+            abi: studentAttendanceAbi,
+            functionName: "admins",
+            args: [targetAddress],
+          });
+          if (targetIsAdmin) {
+            setStatus("This wallet is already an administrator. No transaction was sent.");
+            return false;
+          }
+          throw new Error("The contract returned AlreadyAuthorized(), but the target administrator read is false. No transaction was sent. Verify the deployed contract and role state before retrying.");
+        }
+        if (/0x6027d27e/i.test(detail)) {
+          throw new Error("This instructor is already authorized on Sepolia. No transaction was sent.");
+        }
+        if (functionName === "revokeInstructor" && /0xea8e4eb5/i.test(detail)) {
+          // NotAuthorized() is the contract's guard for an instructor who is
+          // already inactive. Re-read both roles to distinguish that state
+          // from an unexpected deployment/authorization mismatch.
+          const [stillInstructor, callerIsAdmin] = await Promise.all([
+            publicClient.readContract({
+              address: contractAddress as `0x${string}`,
+              abi: studentAttendanceAbi,
+              functionName: "instructors",
+              args: [args[0] as `0x${string}`],
+            }),
+            publicClient.readContract({
+              address: contractAddress as `0x${string}`,
+              abi: studentAttendanceAbi,
+              functionName: "admins",
+              args: [submittingAddress],
+            }),
+          ]);
+          setInstructorAuthorization(stillInstructor);
+          if (!stillInstructor) {
+            setStatus("Instructor access is already revoked. No transaction was sent.");
+            return false;
+          }
+          if (!callerIsAdmin) {
+            throw new Error("The connected wallet is not an administrator on the deployed Sepolia contract. No transaction was sent.");
+          }
+          throw new Error("Sepolia returned NotAuthorized() even though the instructor and administrator role reads are both active. No transaction was sent. Verify the deployed contract address and bytecode before retrying.");
+        }
+        throw new Error(
+          `Sepolia RPC preflight failed before MetaMask was opened. The transaction was not sent. RPC/simulation detail: ${detail}`,
+        );
+      }
+      // Use the external estimate as a preflight check, but do not force that
+      // gas value into eth_sendTransaction. The injected wallet must perform its
+      // own final estimation and construct the user-reviewed transaction request.
+      // This avoids carrying a potentially provider-incompatible gas override from
+      // a separate RPC into MetaMask's mobile submission path.
+      setStatus("Sepolia preflight passed. Opening MetaMask to estimate and review the transaction…");
+
+      let hash: `0x${string}`;
+      try {
+        hash = await writeContractAsync({
+          ...transactionRequest,
+          chainId: sepolia.id,
+        } as never);
+      } catch (walletError) {
+        const detail = describeWalletError(walletError);
+        const providerContext = await inspectWalletProvider(activeConnector, submittingAddress);
+        throw new Error(
+          `Wallet submission failed after Sepolia gas estimation succeeded. The wallet/provider rejected the request. Inspect the provider code, nested cause, and read-only provider state below. Wallet detail: ${detail}. Provider context: ${providerContext}`,
+        );
+      }
       setLastTransaction(hash);
       savePendingTransaction(DASHBOARD_TX_SCOPE, {
         hash,
@@ -231,14 +457,16 @@ export function AttendanceWorkspace() {
       if (activeAddressRef.current?.toLowerCase() !== submittingAddress.toLowerCase()) {
         setStatus("");
         setError("Wallet changed while the transaction was confirming. Verify the result on Etherscan.");
-        return;
+        return false;
       }
       setStatus(successMessage);
       await loadRoles();
       if (sessionIdInput.trim()) await loadSession(sessionIdInput.trim());
+      return true;
     } catch (txError) {
       setStatus("");
-      setError(formatUserError(txError, "Transaction failed."));
+      setError(txError instanceof Error ? txError.message : "Transaction failed.");
+      return false;
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
@@ -312,6 +540,102 @@ export function AttendanceWorkspace() {
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
+    }
+  };
+
+  const authorizeInstructor = async () => {
+    if (!publicClient || !contractAddress || !configured || !onSepolia || !isAddress(instructorAddress)) {
+      setError("Enter a valid instructor wallet address and connect to Sepolia.");
+      return;
+    }
+    setInstructorCheckLoading(true);
+    setInstructorAuthorization(null);
+    setError("");
+    setStatus("Checking the instructor authorization state on Sepolia…");
+    try {
+      const authorized = await publicClient.readContract({
+        address: contractAddress as `0x${string}`,
+        abi: studentAttendanceAbi,
+        functionName: "instructors",
+        args: [instructorAddress],
+      });
+      setInstructorAuthorization(authorized);
+      if (authorized) {
+        setStatus("This instructor is already authorized on Sepolia. No transaction is needed.");
+        return;
+      }
+      setStatus("Instructor is not yet authorized. Starting transaction preflight…");
+      await sendTransaction("authorizeInstructor", [instructorAddress], "Instructor authorized.");
+      const refreshedAuthorization = await publicClient.readContract({
+        address: contractAddress as `0x${string}`,
+        abi: studentAttendanceAbi,
+        functionName: "instructors",
+        args: [instructorAddress],
+      });
+      setInstructorAuthorization(refreshedAuthorization);
+    } catch (readError) {
+      setStatus("");
+      setError(readError instanceof Error ? readError.message : "Could not verify instructor authorization on Sepolia.");
+    } finally {
+      setInstructorCheckLoading(false);
+    }
+  };
+
+  const revokeInstructor = async () => {
+    if (!publicClient || !contractAddress || !configured || !onSepolia || !isAddress(instructorAddress)) {
+      setError("Enter a valid instructor wallet address and connect to Sepolia.");
+      return;
+    }
+    setInstructorCheckLoading(true);
+    setError("");
+    setStatus("Checking instructor access on Sepolia…");
+    try {
+      const authorized = await publicClient.readContract({
+        address: contractAddress as `0x${string}`,
+        abi: studentAttendanceAbi,
+        functionName: "instructors",
+        args: [instructorAddress],
+      });
+      setInstructorAuthorization(authorized);
+      if (!authorized) {
+        setStatus("Instructor access is already revoked. No transaction is needed.");
+        return;
+      }
+
+      setStatus("Instructor access is active. Preparing the revocation transaction…");
+      const transactionConfirmed = await sendTransaction("revokeInstructor", [instructorAddress], "Instructor access revoked.");
+      if (!transactionConfirmed) {
+        const currentAuthorization = await publicClient.readContract({
+          address: contractAddress as `0x${string}`,
+          abi: studentAttendanceAbi,
+          functionName: "instructors",
+          args: [instructorAddress],
+        });
+        setInstructorAuthorization(currentAuthorization);
+        if (!currentAuthorization) {
+          setStatus("Instructor access is already revoked. No transaction was needed.");
+          setError("");
+        }
+        return;
+      }
+      const refreshedAuthorization = await publicClient.readContract({
+        address: contractAddress as `0x${string}`,
+        abi: studentAttendanceAbi,
+        functionName: "instructors",
+        args: [instructorAddress],
+      });
+      setInstructorAuthorization(refreshedAuthorization);
+      if (refreshedAuthorization) {
+        setStatus("");
+        setError("The transaction did not revoke instructor access. Check the transaction result on Sepolia Etherscan.");
+      } else {
+        setStatus("Instructor access is revoked on Sepolia.");
+      }
+    } catch (readError) {
+      setStatus("");
+      setError(readError instanceof Error ? readError.message : "Could not verify or revoke instructor access on Sepolia.");
+    } finally {
+      setInstructorCheckLoading(false);
     }
   };
 
@@ -417,10 +741,18 @@ export function AttendanceWorkspace() {
             {isAdmin && <span className="role-chip role-active">Admin</span>}
             {isInstructor && <span className="role-chip role-active">Instructor</span>}
             {isStudent && <span className="role-chip role-active">Student</span>}
-            {!isAdmin && !isInstructor && !isStudent && !rolesLoading && (
+            {!isAdmin && !isInstructor && !isStudent && !rolesLoading && !roleCheckError && (
               <span className="role-chip">Unregistered wallet</span>
             )}
             {rolesLoading && <span className="muted">Checking roles…</span>}
+            {roleCheckError && (
+              <span className="error-message" role="alert">
+                {roleCheckError}{" "}
+                <button type="button" className="secondary-action" onClick={() => void loadRoles()} disabled={rolesLoading}>
+                  Retry role check
+                </button>
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -515,7 +847,7 @@ export function AttendanceWorkspace() {
                 type="button"
                 className="primary-action"
                 onClick={createSession}
-                disabled={txBusy || !startsAt || !endsAt || (!isInstructor && !isAdmin)}
+                disabled={txBusy || !startsAt || !endsAt || !isInstructor}
               >
                 Create session
               </button>
@@ -606,7 +938,7 @@ export function AttendanceWorkspace() {
                       ? void sendTransaction("registerStudent", [studentAddress], "Student registered.")
                       : setError("Enter a valid student wallet address.")
                   }
-                  disabled={txBusy || !studentAddress || (!isInstructor && !isAdmin)}
+                  disabled={txBusy || !studentAddress || !isInstructor}
                 >
                   Register
                 </button>
@@ -657,7 +989,7 @@ export function AttendanceWorkspace() {
             </article>
 
             <InstructorBackendPanel
-              canUseInstructorTools={Boolean(isConnected && onSepolia && configured && (isInstructor || isAdmin))}
+              canUseInstructorTools={Boolean(isConnected && onSepolia && configured && isInstructor)}
             />
           </div>
         </div>
@@ -701,7 +1033,54 @@ export function AttendanceWorkspace() {
                 Instructor wallet address
                 <input
                   value={instructorAddress}
-                  onChange={(event) => setInstructorAddress(event.target.value)}
+                  onChange={(event) => {
+                    setInstructorAddress(event.target.value);
+                    setInstructorAuthorization(null);
+                    setStatus("");
+                    setError("");
+                  }}
+                  placeholder="0x…"
+                  spellCheck={false}
+                />
+              </label>
+              <div className="dashboard-actions">
+                <button
+                  type="button"
+                  className="primary-action"
+                  onClick={() => void authorizeInstructor()}
+                  disabled={txBusy || instructorCheckLoading || !isAddress(instructorAddress) || !isAdmin}
+                >
+                  {instructorCheckLoading ? "Checking…" : instructorAuthorization ? "Already authorized" : "Authorize"}
+                </button>
+                <button
+                  type="button"
+                  className="secondary-action"
+                  onClick={() => void revokeInstructor()}
+                  disabled={txBusy || instructorCheckLoading || !isAddress(instructorAddress) || !isAdmin}
+                >
+                  {instructorCheckLoading ? "Checking…" : "Revoke"}
+                </button>
+              </div>
+              {instructorAuthorization !== null && (
+                <p className={instructorAuthorization ? "status-message" : "notice-message"} role="status">
+                  {instructorAuthorization
+                    ? "This wallet is already authorized as an instructor. No transaction is required."
+                    : "This wallet is not currently authorized. You can authorize it above."}
+                </p>
+              )}
+            </article>
+
+            <article className="dashboard-card">
+              <div className="card-header">
+                <p className="panel-label">STUDENT ACCESS</p>
+                <h3>Manage student eligibility</h3>
+                <p className="muted">Register student wallets so they can check in, or revoke access while preserving historical attendance.</p>
+              </div>
+              <label>
+                Student wallet address
+                <input
+                  value={studentAddress}
+                  onChange={(event) => setStudentAddress(event.target.value)}
                   placeholder="0x…"
                   spellCheck={false}
                 />
@@ -711,35 +1090,35 @@ export function AttendanceWorkspace() {
                   type="button"
                   className="primary-action"
                   onClick={() =>
-                    isAddress(instructorAddress)
-                      ? void sendTransaction("authorizeInstructor", [instructorAddress], "Instructor authorized.")
-                      : setError("Enter a valid instructor wallet address.")
+                    isAddress(studentAddress)
+                      ? void sendTransaction("registerStudent", [studentAddress], "Student registered. They can now check in.")
+                      : setError("Enter a valid student wallet address.")
                   }
-                  disabled={txBusy || !instructorAddress || !isAdmin}
+                  disabled={txBusy || !studentAddress || !isAdmin}
                 >
-                  Authorize
+                  Register student
                 </button>
                 <button
                   type="button"
                   className="secondary-action"
                   onClick={() =>
-                    isAddress(instructorAddress)
-                      ? void sendTransaction("revokeInstructor", [instructorAddress], "Instructor revoked.")
-                      : setError("Enter a valid instructor wallet address.")
+                    isAddress(studentAddress)
+                      ? void sendTransaction("revokeStudent", [studentAddress], "Student access revoked. Historical attendance remains available.")
+                      : setError("Enter a valid student wallet address.")
                   }
-                  disabled={txBusy || !instructorAddress || !isAdmin}
+                  disabled={txBusy || !studentAddress || !isAdmin}
                 >
-                  Revoke
+                  Revoke student
                 </button>
               </div>
             </article>
 
             <article className="dashboard-card">
               <div className="card-header">
-                <p className="panel-label">GOVERNANCE</p>
-                <h3>Propose admin transfer</h3>
+                <p className="panel-label">MULTI-ADMIN GOVERNANCE</p>
+                <h3>Add another administrator</h3>
                 <p className="muted">
-                  Two-step handover: the nominated wallet must connect and accept before control transfers.
+                  Add a second administrator while retaining the existing administrators. This does not transfer ownership.
                 </p>
               </div>
               <label>
@@ -756,12 +1135,22 @@ export function AttendanceWorkspace() {
                 className="secondary-action"
                 onClick={() =>
                   isAddress(newAdminAddress)
-                    ? void sendTransaction("proposeAdmin", [newAdminAddress], "Administrator transfer proposed.")
+                    ? void sendTransaction("addAdmin", [newAdminAddress], "Additional administrator added. Existing administrators remain authorized.")
                     : setError("Enter a valid administrator wallet address.")
                 }
                 disabled={txBusy || !newAdminAddress || !isAdmin}
               >
-                Propose transfer
+                Add administrator
+              </button>
+              <button
+                type="button"
+                className="secondary-action"
+                onClick={() => isAddress(newAdminAddress)
+                  ? void sendTransaction("removeAdmin", [newAdminAddress], "Administrator access revoked.")
+                  : setError("Enter a valid administrator wallet address.")}
+                disabled={txBusy || !newAdminAddress || !isAdmin}
+              >
+                Remove administrator
               </button>
               {pendingAdminAddress && pendingAdminAddress !== "0x0000000000000000000000000000000000000000" && (
                 <p className="notice-message">Pending administrator: {shortAddress(pendingAdminAddress)}</p>

@@ -66,6 +66,45 @@ contract StudentAttendanceTest {
         attendance.registerStudent(otherStudent);
     }
 
+    function testSecondaryAdminCanRotateAnySessionQrNonce() public {
+        address secondAdmin = vm.addr(OTHER_KEY);
+        attendance.addAdmin(secondAdmin);
+
+        vm.prank(secondAdmin);
+        attendance.rotateQrNonce(sessionId);
+
+        (,,, uint64 nonce,) = attendance.sessions(sessionId);
+        require(nonce == 2, "secondary admin could not rotate QR nonce");
+    }
+
+    function testAdminCanRegisterStudent() public {
+        attendance.registerStudent(otherStudent);
+        require(attendance.registeredStudents(otherStudent), "admin did not register student");
+    }
+
+    function testAdminCanRevokeStudent() public {
+        attendance.registerStudent(otherStudent);
+        attendance.revokeStudent(otherStudent);
+        require(!attendance.registeredStudents(otherStudent), "admin did not revoke student");
+    }
+
+    function testAdminCanManageStudentWithoutInstructorRole() public {
+        address secondAdmin = vm.addr(OTHER_KEY);
+        attendance.addAdmin(secondAdmin);
+
+        vm.prank(secondAdmin);
+        attendance.registerStudent(otherStudent);
+        require(
+            attendance.registeredStudents(otherStudent), "admin-only wallet cannot register student"
+        );
+
+        vm.prank(secondAdmin);
+        attendance.revokeStudent(otherStudent);
+        require(
+            !attendance.registeredStudents(otherStudent), "admin-only wallet cannot revoke student"
+        );
+    }
+
     function testUnregisteredStudentCannotMarkAttendance() public {
         uint64 expiry = uint64(block.timestamp + 5 minutes);
         bytes memory signature = _sign(INSTRUCTOR_KEY, sessionId, 1, expiry);
@@ -259,8 +298,9 @@ contract StudentAttendanceTest {
         require(attendance.instructors(proposed), "new admin lacks instructor access");
         require(attendance.pendingAdmin() == address(0), "pending admin not cleared");
 
-        vm.expectRevert(StudentAttendance.Unauthorized.selector);
+        vm.prank(proposed);
         attendance.authorizeInstructor(otherStudent);
+        require(attendance.instructors(otherStudent), "new admin cannot manage instructors");
     }
 
     function testAdminCannotProposeZeroAddress() public {
@@ -297,6 +337,47 @@ contract StudentAttendanceTest {
         vm.expectRevert(StudentAttendance.Unauthorized.selector);
         vm.prank(instructor);
         attendance.setSessionActive(sessionId, false);
+    }
+
+    function testAdminCanAddAnotherAdminWithoutRemovingExistingAdmin() public {
+        address secondAdmin = vm.addr(OTHER_KEY);
+        attendance.addAdmin(secondAdmin);
+        require(attendance.admins(address(this)), "original admin removed");
+        require(attendance.admins(secondAdmin), "second admin not added");
+        vm.prank(secondAdmin);
+        attendance.authorizeInstructor(otherStudent);
+        require(attendance.instructors(otherStudent), "second admin cannot manage instructors");
+    }
+
+    function testAdminCanAlsoHaveInstructorRoleRevoked() public {
+        address secondAdmin = vm.addr(OTHER_KEY);
+        attendance.addAdmin(secondAdmin);
+        attendance.authorizeInstructor(secondAdmin);
+        attendance.revokeInstructor(secondAdmin);
+        require(attendance.admins(secondAdmin), "admin role was removed");
+        require(!attendance.instructors(secondAdmin), "instructor role remains");
+    }
+
+    function testCannotRemoveLastAdmin() public {
+        vm.expectRevert(StudentAttendance.LastAdmin.selector);
+        attendance.removeAdmin(address(this));
+    }
+
+    function testSecondAdminCanRemoveInstructorRole() public {
+        address secondAdmin = vm.addr(OTHER_KEY);
+        attendance.addAdmin(secondAdmin);
+        vm.prank(secondAdmin);
+        attendance.revokeInstructor(instructor);
+        require(!attendance.instructors(instructor), "instructor role not revoked");
+    }
+
+    function testRemovingPrimaryAdminKeepsAnotherAdminAsPrimaryReference() public {
+        address secondAdmin = vm.addr(OTHER_KEY);
+        attendance.addAdmin(secondAdmin);
+        attendance.removeAdmin(address(this));
+        require(attendance.admin() == secondAdmin, "primary admin reference not updated");
+        require(!attendance.admins(address(this)), "removed admin still authorized");
+        require(attendance.admins(secondAdmin), "remaining admin lost authorization");
     }
 
     function _sign(uint256 privateKey, uint256 id, uint64 nonce, uint64 expiry)

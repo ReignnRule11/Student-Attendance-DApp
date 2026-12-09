@@ -2,17 +2,18 @@
 
 ## Deployment status
 
-The contract has been deployed to Ethereum Sepolia by the guarded GitHub Actions workflow.
+The multiple-administrator implementation was successfully deployed to Ethereum Sepolia by the guarded GitHub Actions workflow on 2026-12-07. The earlier single-administrator deployment remains a legacy contract and is not upgradeable.
 
 - Network: Ethereum Sepolia (chain ID `11155111`)
-- Contract: [`0x66d5E20AFEA78C97BefC47FaCd462D93b888C703`](https://sepolia.etherscan.io/address/0x66d5E20AFEA78C97BefC47FaCd462D93b888C703)
-- Deployment workflow: [run #23 — successful](https://github.com/ReignnRule11/Student-Attendance-DApp/actions/runs/44317302407)
+- Current multi-role contract: [`0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2`](https://sepolia.etherscan.io/address/0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2)
+- Successful deployment job: [GitHub Actions job 146556216095](https://github.com/ReignnRule11/Student-Attendance-DApp/actions/runs/47797903944/job/146556216095)
+- Legacy single-admin contract: [`0x66d5E20AFEA78C97BefC47FaCd462D93b888C703`](https://sepolia.etherscan.io/address/0x66d5E20AFEA78C97BefC47FaCd462D93b888C703)
 
-The workflow completed the Foundry validation suite and reported successful on-chain execution. The frontend is configured with this address and checks runtime bytecode plus `admin()` and `nextSessionId()` reads. Etherscan source verification and live browser end-to-end tests remain separate release tasks.
+The deployment job completed formatting, build, 40 contract tests, elevated fuzz tests, deployer/network validation, and successful on-chain execution. The frontend configuration now defaults to the current multi-role address above. Redeploy the frontend so the production app uses this address. The updated frontend checks role membership through `admins(address)`. Etherscan source verification and live browser end-to-end tests remain separate release tasks.
 
 ## Release gates before using a real deployment wallet
 
-- Review the two-step administrator handover. The current admin proposes a non-zero address; only that pending address can accept. The accepting admin is also granted instructor access. The previous admin retains instructor access until the new admin explicitly revokes it.
+- Verify multiple-admin behavior: existing administrators remain active when `addAdmin` is called; `removeAdmin` cannot remove the final administrator; administrator and instructor roles are independent; every administrator can manage instructor permissions and sessions.
 - Confirm instructor revocation blocks new attendance for that instructor's sessions and prevents the revoked instructor from pausing/resuming or rotating those sessions. Existing attendance records remain unchanged.
 - Complete dependency advisory triage and browser/Anvil integration testing before treating the application as production-ready.
 - Use a dedicated Sepolia-only deployer wallet. Fund it only with test ETH and keep its private key out of source control, chat, frontend variables, and shell history.
@@ -86,8 +87,10 @@ Wait for explorer verification to complete. Confirm the verified source, compile
 
 ## Post-deployment validation
 
-1. Confirm the explorer network is Sepolia and the contract address matches the broadcast receipt.
-2. Read `admin()`, `pendingAdmin()`, and `instructors(admin)`; the admin should identify the expected deployer, pending admin should be the zero address, and the instructor flag should be true.
+1. Confirm the explorer network is Sepolia and the new contract address matches the broadcast receipt.
+2. Read `admin()`, `admins(deployer)`, `pendingAdmin()`, and `instructors(deployer)`; the deployer should be an administrator and initial instructor, and pending admin should be the zero address.
+3. From the deployer wallet, call `addAdmin(0xbBD7A270D5DaB972c03D7c9E6e4f159035eBEc3e)` to add the requesting wallet as a second administrator. Verify `admins(requestingWallet) == true` while the original administrator remains true.
+4. Call `revokeInstructor(0xbBD7A270D5DaB972c03D7c9E6e4f159035eBEc3e)` to remove its instructor permission while preserving its administrator permission. Verify `instructors(requestingWallet) == false` and `admins(requestingWallet) == true.
 3. Read `nextSessionId()`; the initial value should be `1`.
 4. Set `NEXT_PUBLIC_CONTRACT_ADDRESS=0x66d5E20AFEA78C97BefC47FaCd462D93b888C703` in the web deployment environment. This is already the value in the repository's `.env.example`. Set `NEXT_PUBLIC_SEPOLIA_RPC_URL` only to a browser-safe public RPC endpoint.
 5. Use separate test wallets to authorize an instructor, register a student, create a short test session, sign a QR authorization, and submit attendance. Confirm the receipt and event on Sepolia Etherscan.

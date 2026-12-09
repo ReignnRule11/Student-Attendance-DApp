@@ -13,6 +13,7 @@
   "dependencies": {
     "@tanstack/react-query": "5.80.10",
     "@wagmi/core": "3.6.9",
+    "@walletconnect/ethereum-provider": "^2.21.1",
     "html5-qrcode": "2.3.8",
     "next": "16.4.6",
     "qrcode.react": "4.2.0",
