@@ -19,6 +19,7 @@ const attendanceTypes = {
 type SelectedSession = {
   id: string;
   qrNonce: string;
+  startsAt: bigint;
   endsAt: bigint;
 };
 
@@ -28,12 +29,18 @@ const EXPIRY_PRESETS = [
   { label: "30 min", seconds: 30 * 60 },
 ] as const;
 
-function computePresetExpiry(offsetSeconds: number, maxEndsAt?: bigint): string {
-  const target = Math.floor(Date.now() / 1000) + offsetSeconds;
-  if (maxEndsAt !== undefined && BigInt(target) > maxEndsAt) {
+function computePresetExpiry(
+  offsetSeconds: number,
+  startsAt?: bigint,
+  maxEndsAt?: bigint,
+): string {
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  const base = startsAt !== undefined && startsAt > now ? startsAt : now;
+  const target = base + BigInt(offsetSeconds);
+  if (maxEndsAt !== undefined && target > maxEndsAt) {
     return maxEndsAt.toString();
   }
-  return String(target);
+  return target.toString();
 }
 
 export function AuthorizationSigner({
@@ -65,7 +72,7 @@ export function AuthorizationSigner({
   const canSign = isConnected && chainId === sepolia.id && validContractAddress;
 
   function applyPreset(offsetSeconds: number) {
-    setExpiresAt(computePresetExpiry(offsetSeconds, selectedSession?.endsAt));
+    setExpiresAt(computePresetExpiry(offsetSeconds, selectedSession?.startsAt, selectedSession?.endsAt));
     setLocalError("");
   }
 
@@ -107,8 +114,8 @@ export function AuthorizationSigner({
       if (sessionInstructor.toLowerCase() !== address.toLowerCase()) {
         throw new Error("Only the instructor who created this session can authorize its QR.");
       }
-      if (!active || now < startsAt || now >= endsAt) {
-        throw new Error("The selected session is not currently active.");
+      if (!active || now >= endsAt) {
+        throw new Error("The selected session is paused or has ended. QR authorization is unavailable.");
       }
       if (nonce !== currentNonce) throw new Error("QR nonce is stale. Refresh it from the current session state.");
       if (expiry > endsAt) throw new Error("QR expiry cannot exceed the session end time.");

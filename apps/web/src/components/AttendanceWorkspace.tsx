@@ -848,6 +848,7 @@ export function AttendanceWorkspace() {
             </button>
           </div>
         </article>
+        <StudentAttendanceScanner />
       </section>
     );
   }
@@ -975,7 +976,7 @@ export function AttendanceWorkspace() {
             <AuthorizationSigner
               selectedSession={
                 session
-                  ? { id: session.id, qrNonce: session.qrNonce.toString(), endsAt: session.endsAt }
+                  ? { id: session.id, qrNonce: session.qrNonce.toString(), startsAt: session.startsAt, endsAt: session.endsAt }
                   : null
               }
             />
