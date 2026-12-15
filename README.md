@@ -7,7 +7,7 @@ A wallet-based attendance system built on **Ethereum Sepolia**. Instructors crea
 
 > **Project status:** Phases 1–9 are merged and the contract has been deployed to Ethereum Sepolia. The frontend is configured to the deployed address and includes a runtime bytecode/ABI-read check. This remains a testnet-stage project, not an independently audited or production-ready system.
 >
-> **Sepolia contract:** [0x66d5E20AFEA78C97BefC47FaCd462D93b888C703](https://sepolia.etherscan.io/address/0x66d5E20AFEA78C97BefC47FaCd462D93b888C703) · [Successful deployment workflow](https://github.com/ReignnRule11/Student-Attendance-DApp/actions/runs/44317302407)
+> **Current multi-role Sepolia contract:** [0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2](https://sepolia.etherscan.io/address/0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2) · [Successful deployment workflow](https://github.com/ReignnRule11/Student-Attendance-DApp/actions/runs/47797903944)
 
 ---
 
@@ -264,7 +264,7 @@ The deployment script uses server-side/deployment environment values documented 
 
 Do not commit `.env.local`, private keys, seed phrases, RPC credentials, or other secrets. Never paste a private key or seed phrase into chat or a frontend environment variable.
 
-**Deployed Sepolia configuration:** `NEXT_PUBLIC_CONTRACT_ADDRESS=0x66d5E20AFEA78C97BefC47FaCd462D93b888C703`. This value is included in `.env.example` and is public configuration, not a secret. For a hosted deployment, add the same variable to the hosting provider's environment settings and trigger a fresh build. The optional `NEXT_PUBLIC_SEPOLIA_RPC_URL` must be a browser-safe, rate-limited Sepolia endpoint; never use a deployer key or server-only credential in a `NEXT_PUBLIC_*` variable.
+**Deployed Sepolia configuration:** `NEXT_PUBLIC_CONTRACT_ADDRESS=0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2`. This value is included in `.env.example` and is public configuration, not a secret. For a hosted deployment, add the same variable to the hosting provider's environment settings and trigger a fresh build. The optional `NEXT_PUBLIC_SEPOLIA_RPC_URL` must be a browser-safe, rate-limited Sepolia endpoint; never use a deployer key or server-only credential in a `NEXT_PUBLIC_*` variable.
 
 The instructor workspace also connects to the Hono API when `NEXT_PUBLIC_API_URL` is set. Configure the matching backend `CORS_ORIGIN` to the exact deployed frontend origin (for example, `https://student-attendance-dapp-vert.vercel.app`) and configure a stable `AUTH_SECRET` plus Railway persistent storage before deploying the API. The instructor panel checks `GET /health`, signs a one-time backend challenge with the connected wallet, and then loads the off-chain roster and indexed attendance reports. Backend authentication is separate from wallet connection and does not replace on-chain role checks. The health indicator confirms API reachability only; it does not prove database durability or successful attendance transactions.
 
@@ -305,7 +305,7 @@ See [docs/PHASE-12-LOCAL-ACCEPTANCE.md](docs/PHASE-12-LOCAL-ACCEPTANCE.md). Thes
 
 A Sepolia-only Foundry deployment script and controlled deployment runbook are included.
 
-The contract is deployed at [0x66d5E20AFEA78C97BefC47FaCd462D93b888C703](https://sepolia.etherscan.io/address/0x66d5E20AFEA78C97BefC47FaCd462D93b888C703). The successful broadcast is recorded in [deployment workflow run #23](https://github.com/ReignnRule11/Student-Attendance-DApp/actions/runs/44317302407). The frontend has been configured for this address. This does not establish Etherscan source verification, an independent audit, or a completed live attendance acceptance test.
+The current multi-role contract is deployed at [0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2](https://sepolia.etherscan.io/address/0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2). The earlier single-administrator contract at [0x66d5E20AFEA78C97BefC47FaCd462D93b888C703](https://sepolia.etherscan.io/address/0x66d5E20AFEA78C97BefC47FaCd462D93b888C703) is legacy and is not the current application target. The successful current broadcast is recorded in [deployment workflow run #24](https://github.com/ReignnRule11/Student-Attendance-DApp/actions/runs/47797903944). The frontend and backend configuration defaults use the current multi-role address. This does not establish Etherscan source verification, an independent audit, or a completed live attendance acceptance test.
 
 For the next release gate, follow [docs/END-TO-END-TESTING.md](docs/END-TO-END-TESTING.md) and retain transaction-level evidence for the two-wallet Sepolia flow.
 
