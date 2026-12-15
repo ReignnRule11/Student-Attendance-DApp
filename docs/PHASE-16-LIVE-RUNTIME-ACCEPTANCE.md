@@ -10,8 +10,8 @@ Verify that the frontend running the Next.js 16 / wagmi 3 dependency baseline ca
 |---|---|
 | Network | Ethereum Sepolia |
 | Chain ID | `11155111` |
-| Contract | `0x66d5E20AFEA78C97BefC47FaCd462D93b888C703` |
-| Explorer | [Sepolia contract](https://sepolia.etherscan.io/address/0x66d5E20AFEA78C97BefC47FaCd462D93b888C703) |
+| Contract | `0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2` |
+| Explorer | [Sepolia contract](https://sepolia.etherscan.io/address/0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2) |
 | Frontend URL | Use the actual deployed URL, or the local URL from the production build; do not assume a hosted URL exists |
 
 ## Safety and test-wallet setup
