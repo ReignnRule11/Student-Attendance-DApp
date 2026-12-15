@@ -32,7 +32,7 @@ The CI browser suite builds the production app and runs these checks in Chromium
 
 ### Required setup
 
-- The deployed contract: `0x66d5E20AFEA78C97BefC47FaCd462D93b888C703`.
+- The current multi-role Sepolia contract: `0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2`. Do not use the legacy single-administrator deployment.
 - Wallet A: current contract administrator (also initially authorized as an instructor).
 - Wallet B: a separate student wallet.
 - Both wallets configured for Ethereum Sepolia and funded with a small amount of Sepolia test ETH.
@@ -46,7 +46,7 @@ Never share or paste either wallet's private key or recovery phrase. Never place
 1. **Verify deployment**
    - Open the app and confirm the contract status panel reports bytecode and ABI reads successfully.
    - Confirm the chain is Ethereum Sepolia (chain ID `11155111`).
-   - Cross-check the contract address on [Sepolia Etherscan](https://sepolia.etherscan.io/address/0x66d5E20AFEA78C97BefC47FaCd462D93b888C703).
+   - Cross-check the contract address on [Sepolia Etherscan](https://sepolia.etherscan.io/address/0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2).
    - Record the displayed administrator address. It should match Wallet A.
 
 2. **Verify administrator/instructor role**
@@ -121,7 +121,7 @@ Never share or paste either wallet's private key or recovery phrase. Never place
 |---|---|
 | Test date/time (UTC) | Pending |
 | Frontend URL and commit | Pending |
-| Contract address | `0x66d5E20AFEA78C97BefC47FaCd462D93b888C703` |
+| Contract address | `0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2` |
 | Wallet A public address | Pending |
 | Wallet B public address | Pending |
 | Session ID | Pending |
