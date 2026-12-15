@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     siwe_chain_id: int = 11155111
     org_bootstrap_secret: str = ""
     sepolia_rpc_url: str = ""
-    attendance_contract_address: str = "0x66d5E20AFEA78C97BefC47FaCd462D93b888C703"
+    attendance_contract_address: str = "0xE76834eE976f300743C6ef5e93ed20Ac4deD26d2"
 
 
 settings = Settings()
